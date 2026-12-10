@@ -917,42 +917,936 @@ Stepper を使用して、行 (1) から (2) へのステップを確認せよ�
 
 ## 17 無名関数 (Nameless Functions)
 
+抽象関数を使うには、引数として関数が必要です。それらは、既存のプリミティブ関数、ティーチパックの関数、あるいは自分で定義した関数であることがあります。
+
+- `(build-list n add1)` は `(list 1 ... n)` を作ります。
+- `(foldr cons another-list a-list)` は、`a-list` と `another-list` の項目をひとつのリストに連結します。
+- `(foldr above empty-image images)` は、与えられた画像を縦に積み重ねます。
+
+一方で、単純な補助関数を定義する必要が生じることもあります。その定義は、たいていたった1行です。次の `filter` の使い方を考えてみましょう。
+
+```racket
+; [List-of IR] Number -> Boolean
+(define (find l th)
+  (local (; IR -> Boolean
+          (define (acceptable? ir)
+            (<= (IR-price ir) th)))
+    (filter acceptable? l)))
+```
+
+これは、在庫リストのうち、価格が `th` 以下の品物をすべて見つけます。補助関数はほとんど自明なのに、その定義に3行を使っています。
+
+この状況は、言語の改良を必要としています。プログラマは、こうした小さくて取るに足らない関数を、たいした手間なしに作れるべきです。私たちの教育用言語の階層の次のレベルである「Intermediate Student Language with `lambda`」は、名前のない関数 (nameless function) という新しい概念でこの問題を解決します。この章では、その構文、意味、実践上の使い方を紹介します。`lambda` を使えば、上の定義は概念的には1行になります。
+
+> **注 (Note):** まだなら、DrRacket の「言語」メニューにある「How to Design Programs」サブメニューから、「Intermediate Student with lambda」を選んでください。`lambda` の歴史は、プログラミングとプログラミング言語設計の初期の歴史と深く結びついています。
+
+```racket
+; [List-of IR] Number -> Boolean
+(define (find l th)
+  (filter (lambda (ir) (<= (IR-price ir) th)) l))
+```
+
+最初の2つの節は `lambda` の仕組みを扱います。残りの節では、`lambda` を抽象化の具体化、テストと仕様の記述、そして無限のデータの表現に使います。
+
 ### 17.1 lambda から生まれる関数 (Functions from lambda)
 
-`lambda` の構文は次のとおりです：
+`lambda` の構文は単純です。
 
 ```racket
 (lambda (variable-1 ... variable-N) expression)
 ```
 
-特徴はキーワード `lambda` です。続いて括弧で囲まれた変数列、そして結果を計算する式があります。
+特徴はキーワード `lambda` です。キーワードのあとに、括弧で囲まれた変数の並びが続きます。最後は任意の式で、パラメータに値が与えられたときの関数の結果を計算します。
 
-例（1引数）：
+いずれも引数を1つ消費する、単純な例を3つ挙げます。
+
+- `(lambda (x) (expt 10 x))` は、引数が数であると仮定して、10 のその数乗を計算します。
+- `(lambda (n) (string-append "To " n ","))` は、与えられた文字列から、`string-append` を使って宛名を合成します。
+- `(lambda (ir) (<= (IR-price ir) th))` は `IR` 構造体に対する関数で、価格を取り出して `th` と比べます。
+
+`lambda` の仕組みを理解するひとつの方法は、`local` 式の略記と見ることです。たとえば、
 
 ```racket
-(lambda (x) (expt 10 x))
-(lambda (x) (if (> x 0) x (- 0 x)))
-(lambda (x) (string-append "hello " x))
+(lambda (x) (* 10 x))
 ```
 
-これらは無名関数です。インタラクションエリアで直接使用できます。
+は、次の式の省略形です。
+
+```racket
+(local ((define (some-name x) (* 10 x)))
+  some-name)
+```
+
+> **注 (Note):** `lambda` をこのように捉えると、`local` を使った計算の規則がなぜ複雑なのかが、あらためてわかります。
+
+この「トリック」は、`some-name` が関数の本体に現れないかぎり、一般に成り立ちます。つまり、`lambda` は誰も知らない名前をもつ関数を作る、ということです。誰も名前を知らないのなら、いっそ名前がないことにしてもかまいません。
+
+`lambda` 式から作った関数を使うには、それを正しい数の引数に適用します。期待どおりに動きます。
+
+```racket
+> ((lambda (x) (expt 10 x)) 2)
+100
+
+> ((lambda (name rst) (string-append name ", " rst))
+   "Robby"
+   "etc.")
+"Robby, etc."
+
+> ((lambda (ir) (<= (IR-price ir) th))
+   (make-IR "bear" 10))
+#true
+```
+
+2番目のサンプル関数は2つの引数を必要とすること、そして最後の例は、定義領域に次のような `th` の定義があることを仮定していることに注意してください。
+
+```racket
+(define th 20)
+```
+
+最後の例の結果が `#true` なのは、在庫レコードの価格フィールドが 10 であり、10 は 20 より小さいからです。
+
+重要なのは、これらの無名関数を、関数が必要な場所ならどこでも使えることです。図95の抽象化と組み合わせることもできます。
+
+```racket
+> (map (lambda (x) (expt 10 x))
+       '(1 2 3))
+(list 10 100 1000)
+
+> (foldl (lambda (name rst)
+           (string-append name ", " rst))
+         "etc."
+         '("Matthew" "Robby"))
+"Robby, Matthew, etc."
+
+> (filter (lambda (ir) (<= (IR-price ir) th))
+          (list (make-IR "bear" 10)
+                (make-IR "doll" 33)))
+(list (make-IR ...))
+```
+
+> **注 (Note):** 点々は出力の一部ではありません。
+
+ここでも、最後の例は `th` の定義を仮定しています。
+
+**練習問題 279 (Exercise 279).** 次のうち、正しい `lambda` 式はどれか判定しなさい。
+
+- `(lambda (x y) (x y y))`
+- `(lambda () 10)`
+- `(lambda (x) x)`
+- `(lambda (x y) x)`
+- `(lambda x 10)`
+
+なぜ正しいのか、あるいは正しくないのかを説明しなさい。迷ったら、DrRacket のインタラクション領域で試してみなさい。
+
+**練習問題 280 (Exercise 280).** 次の式の結果を計算しなさい。
+
+```racket
+((lambda (x y) (+ x (* x y)))
+ 1 2)
+
+((lambda (x y)
+   (+ x
+      (local ((define z (* y y)))
+        (+ (* 3 z) (/ 1 x)))))
+ 1 2)
+
+((lambda (x y)
+   (+ x
+      ((lambda (z)
+         (+ (* 3 z) (/ 1 z)))
+       (* y y))))
+ 1 2)
+```
+
+結果は DrRacket で確かめなさい。
+
+**練習問題 281 (Exercise 281).** 次のそれぞれについて `lambda` 式を書きなさい。
+
+- 数を消費し、それが 10 より小さいかどうかを判定する。
+- 2つの数を掛け合わせ、結果を文字列にする。
+- 自然数を消費し、偶数なら 0、奇数なら 1 を返す。
+- 2つの在庫レコードを消費し、価格で比較する。
+- 与えられた `Image` の、与えられた `Posn` に赤い点を加える。
+
+これらの関数をインタラクション領域でどう使うかを示しなさい。
 
 ### 17.2 lambda を使った計算 (Computing with lambda)
 
-`lambda` 式は関数値として評価されます。
+`lambda` がある種の `local` の略記であるという洞察は、定数定義と関数定義も結びつけます。関数定義をそのまま受け入れる代わりに、`lambda` をもうひとつの基本概念と見なして、関数定義は、右辺に `lambda` 式をもつ普通の定数定義の略記だ、と言うこともできます。
+
+具体例で見るのがいちばんです。
+
+```racket
+(define (f x)
+  (* 10 x))
+```
+
+は、次の省略形です。
+
+```racket
+(define f
+  (lambda (x)
+     (* 10 x)))
+```
+
+この1行が言っているのは、関数定義が2つのステップから成るということです。関数の作成と、その命名です。ここで、右辺の `lambda` は、[image: pict_124.png] を計算する、引数 `x` ひとつの関数を作ります。その `lambda` 式に `f` という名前をつけるのが `define` です。関数に名前をつけるのには、2つの別々の理由があります。一方で、関数はたいてい他の関数から複数回呼び出されるので、呼び出すたびに `lambda` で関数を書き下したくはありません。他方で、関数は再帰的な形のデータを処理するために再帰的であることが多く、名前をつければ再帰関数を簡単に作れます。
+
+**練習問題 282 (Exercise 282).** 上の定義を DrRacket で試しなさい。
+
+さらに、次を定義領域に加えなさい。ただし、左側の `f` は `f-plain` に、右側の `f` は `f-lambda` に名前を変えておきます。
+
+```racket
+; Number -> Boolean
+(define (compare x)
+  (= (f-plain x) (f-lambda x)))
+```
+
+そして、
+
+```racket
+(compare (random 100000))
+```
+
+を何度か実行して、2つの関数があらゆる入力で一致することを確かめなさい。
+
+関数定義が定数定義の略記にすぎないなら、関数名をその `lambda` 式で置き換えられます。
+
+```racket
+(f (f 42))
+==
+((lambda (x) (* 10 x)) ((lambda (x) (* 10 x)) 42))
+```
+
+ところが奇妙なことに、この置き換えは、私たちが知っている文法に違反する式を作り出すように見えます。正確には、関数の位置に `lambda` 式がある関数適用式ができます。
+
+要点は、ISL+ の文法が ISL の文法と2つの点で異なることです。ISL+ にはもちろん `lambda` 式がありますが、それに加えて、関数適用の関数の位置に任意の式を書けます。つまり、関数適用に進む前に、関数の位置を評価する必要があるかもしれません。しかし、たいていの式をどう評価するかは、もう知っています。もちろん本当の違いは、式の評価が `lambda` 式を生み出しうることです。関数は本当に値なのです。次の文法は、「Intermezzo 1: Beginning Student Language」の文法を改訂して、これらの違いをまとめたものです。
+
+```
+expr  = ...
+      | (expr expr ...)
+
+value = ...
+      | (lambda (variable variable ...) expr)
+```
+
+> **注 (Note):** `lambda` を1920年代後半に考案したアロンゾ・チャーチ (Alonzo Church) は、関数の統一的な理論を作ることを望んでいました。彼はベータ公理を、おおよそ次のように述べています。その研究から、理論的には、`lambda` があれば言語に `local` は要らないことがわかっています。しかし、その考えを正しく説明するには、このページの余白は狭すぎます。興味があれば、Y コンビネータについて調べてみてください。
+
+本当に知っておくべきなのは、`lambda` 式を引数に適用したときの評価の仕方で、これは驚くほど単純です。
+
+```racket
+((lambda (x-1 ... x-n) f-body) v-1 ... v-n) == f-body
+; with all occurrences of x-1 ... x-n
+; replaced with v-1 ... v-n, respectively [beta-v]
+```
+
+つまり、`lambda` 式の適用は、普通の関数の適用と同じように進みます。関数のパラメータを実際の引数の値で置き換え、関数の本体の値を計算します。
+
+この章の最初の例にこの法則を使うと、次のようになります。
+
+```racket
+((lambda (x) (* 10 x)) 2)
+==
+(* 10 2)
+==
+20
+```
+
+2番目の例も、同様に進みます。
+
+```racket
+((lambda (name rst) (string-append name ", " rst))
+ "Robby" "etc.")
+==
+(string-append "Robby" ", " "etc.")
+==
+"Robby, etc."
+```
+
+ストップ！ 自分の直観を使って、3番目の例を計算してみてください。
+
+```racket
+((lambda (ir) (<= (IR-price ir) th))
+ (make-IR "bear" 10))
+```
+
+`th` は 10 以上であると仮定します。
+
+**練習問題 283 (Exercise 283).** DrRacket のステッパが `lambda` を扱えることを確かめなさい。それを使って3番目の例を1ステップずつたどり、さらに次の式を DrRacket がどう評価するかも調べなさい。
+
+```racket
+(map (lambda (x) (* 10 x))
+     '(1 2 3))
+
+(foldl (lambda (name rst)
+         (string-append name ", " rst))
+       "etc."
+       '("Matthew" "Robby"))
+
+(filter (lambda (ir) (<= (IR-price ir) th))
+        (list (make-IR "bear" 10)
+              (make-IR "doll" 33)))
+```
+
+**練習問題 284 (Exercise 284).** 次の式の評価をステップごとにたどりなさい。
+
+```racket
+((lambda (x) x) (lambda (x) x))
+```
+
+次に、こちらもたどりなさい。
+
+```racket
+((lambda (x) (x x)) (lambda (x) x))
+```
+
+ストップ！ 次に何を試すべきだと思いますか。
+
+そうです、次を評価してみてください。
+
+```racket
+((lambda (x) (x x)) (lambda (x) (x x)))
+```
+
+STOP を押す準備をしておいてください。
 
 ### 17.3 lambda を使った抽象化 (Abstracting with lambda)
 
-`lambda` を使ってその場で関数を作成し、`map` や `filter` と組み合わせます。
+`lambda` の記法に慣れるには少し時間がかかるかもしれませんが、すぐに、`lambda` が短い関数を `local` 定義よりずっと読みやすくすることに気づくでしょう。実際、「Designing with Abstractions（抽象化を使った設計）」の設計レシピのステップ4を、`local` の代わりに `lambda` を使うように変更できることがわかります。その節の例で考えましょう。`local` に基づくテンプレートは次のとおりでした。
 
 ```racket
-(map (lambda (x) (* x x)) (list 1 2 3))
+(define (dots lop)
+  (local (; Posn Image -> Image
+          (define (add-one-dot p scene) ...))
+    (foldr add-one-dot BACKGROUND lop)))
 ```
+
+パラメータの名前にシグネチャの情報が含まれるように書き下せば、`local` の情報をすべてひとつの `lambda` にまとめられます。
+
+```racket
+(define (dots lop)
+  (foldr (lambda (a-posn scene) ...) BACKGROUND lop))
+```
+
+ここからは、元のテンプレートからと同じように、定義を完成させられるはずです。
+
+```racket
+(define (dots lop)
+  (foldr (lambda (a-posn scene)
+           (place-image DOT
+                        (posn-x a-posn)
+                        (posn-y a-posn)
+                        scene))
+         BACKGROUND lop))
+```
+
+「Using Abstractions, by Example（例で見る抽象化の使い方）」から、`lambda` を使った例をさらにいくつか見てみましょう。
+
+- 最初の関数の目的は、与えられた `Posn` のリストの x 座標のそれぞれに 3 を足すことです。
+
+  ```racket
+  ; [List-of Posn] -> [List-of Posn]
+  (define (add-3-to-all lop)
+    (map (lambda (p)
+           (make-posn (+ (posn-x p) 3) (posn-y p)))
+         lop))
+  ```
+
+  `map` は引数がひとつの関数を期待するので、明らかに `(lambda (p) ...)` が欲しいところです。この関数は `p` を分解し、x 座標に 3 を足して、データを `Posn` に組み直します。
+- 2番目は、y 座標が 100 を超える `Posn` を取り除きます。
+
+  ```racket
+  ; [List-of Posn] -> [List-of Posn]
+  (define (keep-good lop)
+    (filter (lambda (p) (<= (posn-y p) 100)) lop))
+  ```
+
+  ここでは、`filter` が、引数がひとつでブール値を生成する関数を必要とすることがわかっています。まず、`lambda` 関数が、`filter` が関数を適用する `Posn` から y 座標を取り出します。次に、それが望みの上限である 100 以下かどうかを調べます。
+- 3番目は、`lop` のどれかの `Posn` が、与えられた点に近いかどうかを判定します。
+
+  ```racket
+  ; [List-of Posn] Posn -> Boolean
+  (define (close? lop pt)
+    (ormap (lambda (p) (close-to p pt CLOSENESS))
+           lop))
+  ```
+
+  前の2つの例と同じく、`ormap` は引数がひとつの関数を期待し、その関数引数を与えられたリストのすべての項目に適用する関数です。結果のどれかが `#true` なら `ormap` も `#true` を返し、すべてが `#false` なら `ormap` は `#false` を生成します。
+
+「Using Abstractions, by Example（例で見る抽象化の使い方）」の定義と上の定義を、並べて比べるのがいちばんです。そうすれば、`local` から `lambda` への移行がいかに簡単か、そして `lambda` 版が `local` 版に比べていかに簡潔かに気づくはずです。ですから、迷ったときはまず `local` で設計し、テストを済ませたその版を `lambda` を使うものに変換しなさい。ただし、`lambda` は万能薬ではないことを忘れないでください。ローカルに定義した関数には、その目的を説明する名前があります。関数が長い場合、名前つきの関数を使う抽象化のほうが、大きな `lambda` を使うものよりずっと理解しやすいのです。
+
+次の練習問題は、「Finger Exercises: Abstraction（指慣らしの練習: 抽象化）」の問題を、ISL+ の `lambda` を使って解くことを求めます。
+
+**練習問題 285 (Exercise 285).** `map` を使って、米ドルの金額のリストを、1ユーロ = 1.06 米ドルの為替レートに基づいてユーロの金額のリストに変換する関数 `convert-euro` を定義しなさい。
+
+また、`map` を使って、華氏の測定値のリストを摂氏の測定値のリストに変換する `convertFC` を定義しなさい。
+
+最後に、`Posn` のリストを、数の組のリストのリストに変換する関数 `translate` にも挑戦してみなさい。
+
+**練習問題 286 (Exercise 286).** 在庫レコードは、品物の名前、説明、仕入れ価格、推奨販売価格を指定します。
+
+2つの価格の差によって在庫レコードのリストを並べ替える関数を定義しなさい。
+
+**練習問題 287 (Exercise 287).** `filter` を使って `eliminate-exp` を定義しなさい。この関数は、数 `ua` と在庫レコード（名前と価格を含む）のリストを消費し、仕入れ価格が `ua` より低いすべての構造体のリストを生成します。
+
+次に、`filter` を使って `recall` を定義しなさい。これは、`ty` と呼ぶ在庫品の名前と在庫レコードのリストを消費し、名前 `ty` を使っていない在庫レコードのリストを生成します。
+
+さらに、名前のリストを2つ消費し、2つ目のリストから、1つ目のリストにもある名前をすべて選び出す `selection` を定義しなさい。
+
+**練習問題 288 (Exercise 288).** `build-list` と `lambda` を使って、次のことをする関数を定義しなさい。
+
+- 任意の自然数 n について、リスト `(list 0 ... (- n 1))` を作る。
+- 任意の自然数 n について、リスト `(list 1 ... n)` を作る。
+- 任意の自然数 n について、リスト `(list 1 1/2 ... 1/n)` を作る。
+- 最初の n 個の偶数のリストを作る。
+- 0 と 1 の対角の正方形を作る。練習問題 262 を見てください。
+
+また、`lambda` を使って `tabulate` も定義しなさい。
+
+**練習問題 289 (Exercise 289).** `ormap` を使って `find-name` を定義しなさい。この関数は、名前と名前のリストを消費します。後者の中のどれかの名前が、前者に等しいか、前者を拡張したものであるかを判定します。
+
+`andmap` を使えば、名前のリストのすべての名前が文字 `"a"` で始まるかどうかを調べる関数を定義できます。
+
+リストのどの名前も与えられた幅を超えないことを保証する関数を定義するには、`ormap` と `andmap` のどちらを使うべきでしょうか。
+
+**練習問題 290 (Exercise 290).** ISL の `append` 関数は、2つのリストの項目を連結すること、言い換えれば、1つ目のリストの最後の `'()` を2つ目のリストで置き換えることを思い出してください。
+
+```racket
+(equal? (append (list 1 2 3) (list 4 5 6 7 8))
+        (list 1 2 3 4 5 6 7 8))
+```
+
+`foldr` を使って `append-from-fold` を定義しなさい。`foldr` を `foldl` に置き換えると、何が起こるでしょうか。
+
+次に、fold 関数のどちらかを使って、数のリストの合計と積をそれぞれ計算する関数を定義しなさい。
+
+fold 関数のどちらかを使えば、`Image` のリストを横に並べて合成する関数を定義できます。**ヒント (Hints)** (1) `beside` と `empty-image` を調べてください。もう一方の fold 関数も使えるでしょうか。画像のリストを縦に積み重ねる関数も定義しなさい。(2) ティーチパックで `above` を調べてください。
+
+**練習問題 291 (Exercise 291).** fold 関数はとても強力なので、ほとんどどんなリスト処理の関数でも定義できます。fold を使って、`map` を模倣する `map-via-fold` を定義しなさい。
 
 ### 17.4 lambda を使った仕様 (Specifying with lambda)
 
-テストケースや目的文で `lambda` を使って動作を指定できます。
+図99は、値のリストと、その値の比較関数を消費する、一般化されたソート関数を示しています。便宜のため、図103にその定義のエッセンスを再掲します。`sort-cmp` の本体は、2つのローカルな補助関数 `isort` と `insert` を導入します。
+
+この図には、`sort-cmp` の働きを示す2つのテストケースも添えてあります。ひとつは文字列に対する動作を、もうひとつは数に対する動作を示しています。
+
+```racket
+; [X] [List-of X] [X X -> Boolean] -> [List-of X]
+; sorts alon0 according to cmp
+
+(check-expect (sort-cmp '("c" "b") string<?) '("b" "c"))
+(check-expect (sort-cmp '(2 1 3 4 6 5) <) '(1 2 3 4 5 6))
+
+(define (sort-cmp alon0 cmp)
+  (local (; [List-of X] -> [List-of X]
+          ; produces a variant of alon sorted by cmp
+          (define (isort alon) ...)
+
+          ; X [List-of X] -> [List-of X]
+          ; inserts n into the sorted list of numbers alon
+          (define (insert n alon) ...))
+    (isort alon0)))
+```
+
+図103: 一般的なソート関数
+
+ここで、練習問題 186 をざっと見直してみましょう。そこでは、`sorted>?` 述語を使って `sort>` の `check-satisfied` テストを書くことが求められていました。前者は数のリストを降順に並べ替える関数で、後者は数のリストが降順に並んでいるかを判定する関数です。したがって、この練習問題の解は次のとおりです。
+
+```racket
+(check-satisfied (sort> '()) sorted>?)
+(check-satisfied (sort> '(12 20 -5)) sorted>?)
+(check-satisfied (sort> '(3 2 1)) sorted>?)
+(check-satisfied (sort> '(1 2 3)) sorted>?)
+```
+
+問題は、`sort-cmp` のテストを、これと同様にどう書き直すかです。
+
+`sort-cmp` は比較関数とリストをあわせて消費するので、`sorted>?` を一般化したものも比較関数を消費しなければなりません。そうすると、続くテストケースは次のようになるでしょう。
+
+```racket
+(check-satisfied (sort-cmp '("c" "b") string<?)
+                 (sorted string<?))
+(check-satisfied (sort-cmp '(2 1 3 4 6 5) <)
+                 (sorted <))
+```
+
+`(sorted string<?)` と `(sorted <)` は、どちらも述語を生成しなければなりません。前者は文字列のリストが `string<?` に従って並んでいるかを調べ、後者は数のリストが `<` に従って並んでいるかを調べます。
+
+これで、`sorted` に望ましいシグネチャと目的が定まりました。
+
+```racket
+; [X] [X X -> Boolean] -> [[List-of X] -> Boolean]
+; produces a function that determines whether
+; some list is sorted according to cmp
+(define (sorted cmp)
+  ...)
+```
+
+次に、設計プロセスの残りを進める必要があります。まずヘッダを仕上げましょう。ヘッダは、シグネチャに合う値を生成し、たいていのテストや例を失敗させるものだったことを思い出してください。ここでは、`sorted` が、リストを消費してブール値を生成する関数を生成する必要があります。`lambda` を使えば、これは実に簡単です。
+
+```racket
+(define (sorted cmp)
+  (lambda (l)
+    #true))
+```
+
+ストップ！ これはあなたにとって、関数を生成する関数の最初の例です。この定義をもう一度読んでください。自分の言葉で説明できますか。
+
+次は例が必要です。上の分析によれば、`sorted` は `string<?` や `<` のような述語を消費しますが、`>`、`<=`、自分で書いた比較関数も受け付けるべきなのは明らかです。一見すると、次の形のテストケースが思い浮かびます。
+
+```racket
+(check-expect (sorted string<?) ...)
+(check-expect (sorted <) ...)
+```
+
+しかし `(sorted ...)` は関数を生成し、練習問題 245 によれば、関数を比較することはできません。したがって、妥当なテストケースを書くには、`(sorted ...)` の結果を適切なリストに適用する必要があります。この洞察に基づけば、テストケースはほとんどひとりでに書けます。実際、図103の `sort-cmp` のテストから簡単に導き出せます。
+
+```racket
+(check-expect [(sorted string<?) '("b" "c")] #true)
+(check-expect [(sorted <) '(1 2 3 4 5 6)] #true)
+```
+
+> **注 (Note):** 丸括弧の代わりに角括弧を使うのは、最初の式が関数を生成し、それが引数に適用されることを際立たせるためです。
+
+ここから先の設計は、ごく普通のものです。私たちが設計したいのは、基本的には「Non-empty Lists（空でないリスト）」の `sorted>?` を一般化した関数で、これを `sorted/l` と呼びましょう。`sorted/l` で変わっているのは、これが `sorted` の中の `lambda` の本体の中に「住んでいる」ことです。
+
+```racket
+(define (sorted cmp)
+  (lambda (l0)
+    (local ((define (sorted/l l) ... cmp ...))
+      ...)))
+```
+
+`sorted/l` はローカルに定義されますが、`cmp` を参照しなければなりません。
+
+**練習問題 292 (Exercise 292).** 次のシグネチャと目的文をもつ関数 `sorted?` を設計しなさい。
+
+```racket
+; [X X -> Boolean] [NEList-of X] -> Boolean
+; determines whether l is sorted according to cmp
+
+(check-expect (sorted? < '(1 2 3)) #true)
+(check-expect (sorted? < '(2 1 3)) #false)
+
+(define (sorted? cmp l)
+  #false)
+```
+
+ウィッシュリストには、例まで含まれています。
+
+図104は、設計プロセスの結果を示しています。`sorted` 関数は比較関数 `cmp` を消費して、述語を生成します。その述語はリスト `l0` を消費し、ローカルに定義された関数を使って、`l0` のすべての項目が `cmp` に従って並んでいるかを判定します。具体的には、ローカルに定義された関数は空でないリストを調べます。`local` の本体で `sorted` は、まず `l0` が空かどうかを調べ、空であれば、空リストは整列済みなので単に `#true` を生成します。
+
+```racket
+; [X X -> Boolean] -> [[List-of X] -> Boolean]
+; is the given list l0 sorted according to cmp
+(define (sorted cmp)
+  (lambda (l0)
+    (local (; [NEList-of X] -> Boolean
+            ; is l sorted according to cmp
+            (define (sorted/l l)
+              (cond
+                [(empty? (rest l)) #true]
+                [else (and (cmp (first l) (second l))
+                           (sorted/l (rest l)))])))
+      (if (empty? l0) #true (sorted/l l0)))))
+```
+
+図104: リストの順序を調べる、カリー化された述語
+
+ストップ！ `sorted` を、練習問題 292 の `sorted?` を使うように定義し直せますか。`sorted/l` が `cmp` を引数として消費しないのはなぜか、説明しなさい。
+
+図104の `sorted` 関数は、2つの引数を消費する関数の **カリー化 (curried)** された版です。カリー化された関数は、`cmp` と `l0` の2つの引数を一度に消費する代わりに、まず1つの引数を消費し、2つ目の引数を消費する関数を返します。
+
+> **注 (Note):** 「カリー化 (curry)」という動詞は、この考えを2番目に発明したハスケル・カリー (Haskell Curry) にちなみます。最初に発明したのはモーゼス・シェーンフィンケル (Moses Schönfinkel) でした。
+
+練習問題 186 では、ソート関数の誤りをあぶり出すテストケースをどう書くかを問いました。次の定義を考えましょう。
+
+```racket
+; List-of-numbers -> List-of-numbers
+; produces a sorted version of l
+(define (sort-cmp/bad l)
+ '(9 8 7 6 5 4 3 2 1 0))
+```
+
+`check-expect` でそのようなテストケースを書くのは簡単です。しかし、`sort-cmp/bad` が欠陥品であることをあぶり出す述語を設計するには、`sort-cmp`、あるいはソート一般の目的を理解する必要があります。与えられたリストを捨てて、代わりに別のリストを生成するのは、明らかに受け入れられません。だからこそ、`isort` の目的文は、この関数が与えられたリストの「変種 (variant)」を生成すると述べているのです。「変種」とは、この関数が与えられたリストの項目をひとつも捨てないことを意味します。
+
+これらを踏まえて、結果が整列済みで、しかも与えられたリストの項目をすべて含んでいるかを調べる述語が欲しい、と言えます。
+
+```racket
+; [X] [List-of X] [X X -> Boolean] -> [[List-of X] -> Boolean]
+; is l0 sorted according to cmp
+; are all items in list k members of list l0
+(define (sorted-variant-of k cmp)
+   (lambda (l0) #false))
+```
+
+目的文の2行は、例を示唆します。
+
+```racket
+(check-expect [(sorted-variant-of '(3 2) <) '(2 3)]
+              #true)
+(check-expect [(sorted-variant-of '(3 2) <) '(3)]
+              #false)
+```
+
+`sorted` と同じく、`sorted-variant-of` は引数を消費して関数を生成します。最初のケースで `sorted-variant-of` が `#true` を生成するのは、`'(2 3)` が整列済みで、`'(3 2)` のすべての数を含んでいるからです。これに対して、2つ目のケースで `#false` を生成するのは、`'(3)` には、最初に与えられたリストの 2 がないからです。
+
+目的文が2行あるのは、2つの作業があるということで、2つの作業があるのは、関数自体が2つの関数の組み合わせだということです。
+
+```racket
+(define (sorted-variant-of k cmp)
+  (lambda (l0)
+    (and (sorted? cmp l0)
+         (contains? l0 k))))
+```
+
+この関数の本体は、2つの関数呼び出しを組み合わせる `and` 式です。練習問題 292 の `sorted?` 関数の呼び出しが、目的文の1行目を実現します。2つ目の呼び出し `(contains? l0 k)` は、補助関数が欲しいという暗黙のウィッシュです。
+
+その完全な定義をすぐに示します。
+
+```racket
+; [X] [List-of X] [List-of X] -> Boolean
+; are all items in list k members of list l
+
+(check-expect (contains? '(1 2 3) '(1 4 3)) #false)
+(check-expect (contains? '(1 2 3 4) '(1 3)) #true)
+
+(define (contains? l k)
+  (andmap (lambda (in-k) (member? in-k l)) k))
+```
+
+一方で、2つのリストを消費する関数を体系的に設計する方法は、これまで説明していません。それには専用の章が必要で、「Simultaneous Processing（同時処理）」を見てください。他方で、この関数定義が目的文を満たすことは明らかです。`andmap` 式は `k` のすべての項目が `l` の `member?` であることを調べており、これは目的文が約束していることです。
+
+残念ながら、`sorted-variant-of` はソート関数を適切に記述できていません。ソート関数の次の変種を考えましょう。
+
+```racket
+; [List-of Number] -> [List-of Number]
+; produces a sorted version of l
+(define (sort-cmp/worse l)
+  (local ((define sorted (sort-cmp l <)))
+    (cons (- (first sorted) 1) sorted)))
+```
+
+ここでも、この関数が通るはずなのに明らかに失敗する `check-expect` のテストで、欠陥を簡単にあぶり出せます。
+
+```racket
+(check-expect (sort-cmp/worse '(1 2 3)) '(1 2 3))
+```
+
+驚いたことに、`sorted-variant-of` に基づく `check-satisfied` のテストは成功します。
+
+```racket
+(check-satisfied (sort-cmp/worse '(1 2 3))
+                 (sorted-variant-of '(1 2 3) <))
+```
+
+実際、このようなテストは `'(1 2 3)` だけでなく、任意の数のリストで成功します。この述語の生成関数は、元のリストのすべての項目が結果のリストのメンバーであることしか調べず、結果のリストのすべての項目が元のリストのメンバーでもあるかを調べないからです。
+
+`sorted-variant-of` にこの3つ目の検査を加える最も簡単な方法は、`and` 式に3つ目の部分式を加えることです。
+
+```racket
+(define (sorted-variant-of.v2 k cmp)
+  (lambda (l0)
+    (and (sorted? cmp l0)
+         (contains? l0 k)
+         (contains? k l0))))
+```
+
+ここでは、`contains?` を、引数を入れ替えて再利用することにしました。
+
+ここで、`check-expect` だけで悪いソート関数を排除できるのに、なぜこのような述語を作る手間をかけるのか、と思うかもしれません。違いは、`check-expect` が調べるのは、ソート関数が特定のリストでうまく動くことだけだという点です。`sorted-variant-of.v2` のような述語があれば、ソート関数があらゆる入力でうまく動く、という主張を表現できます。
+
+```racket
+(define a-list (build-list-of-random-numbers 500))
+
+(check-satisfied (sort-cmp a-list <)
+                 (sorted-variant-of.v2 a-list <))
+```
+
+この2行をじっくり見てみましょう。1行目は500個の数のリストを生成します。このテストを DrRacket に評価させるたびに、これまでに見たことのないリストが生成される可能性が高いでしょう。2行目は、生成したリストをソートすると、(1) 整列済みで、(2) 生成したリストのすべての数を含み、(3) それ以外のものを含まないリストが得られる、と述べるテストケースです。言い換えれば、これは、すべての可能なリストについて、`sort-cmp` が `sorted-variant-of.v2` の認める結果を出す、と言うのにほとんど等しいのです。
+
+> **注 (Note):** 与えられたリストに重複する要素があると、この仕様にはまだ欠陥があります。数のリスト `l1` と `l2` を作り、`(check-satisfied l1 (sorted-variant-of.v2 l2 <))` が `#true` になるようにしなさい。この練習問題を提案してくれた Atharva Shukla に感謝します。
+
+計算機科学者は、`sorted-variant-of.v2` をソート関数の **仕様 (specification)** と呼びます。上のテストケースをすべての数のリストが通る、という考えは、ソート関数の仕様とその実装との関係についての定理です。プログラマがこの定理を数学的な議論で証明できれば、その関数は仕様に関して正しい、と言います。関数やプログラムが正しいことをどう証明するかはこの本の範囲を超えますが、優れた計算機科学のカリキュラムでは、その後の講義で、そのような証明の組み立て方を教えます。
+
+**練習問題 293 (Exercise 293).** `find` 関数の仕様 `found?` を作りなさい。
+
+```racket
+; [X] X [List-of X] -> [Maybe [List-of X]]
+; returns the first sublist of l that starts
+; with x, #false otherwise
+(define (find x l)
+  (cond
+    [(empty? l) #false]
+    [else
+     (if (equal? (first l) x) l (find x (rest l)))]))
+```
+
+`found?` を使って、`find` の `check-satisfied` テストを書きなさい。
+
+**練習問題 294 (Exercise 294).** `index` 関数の仕様 `is-index?` を作りなさい。
+
+```racket
+; [X] X [List-of X] -> [Maybe N]
+; determine the index of the first occurrence
+; of x in l, #false otherwise
+(define (index x l)
+  (cond
+    [(empty? l) #false]
+    [else (if (equal? (first l) x)
+              0
+              (local ((define i (index x (rest l))))
+                (if (boolean? i) i (+ i 1))))]))
+```
+
+`is-index?` を使って、`index` の `check-satisfied` テストを書きなさい。
+
+**練習問題 295 (Exercise 295).** 次の `random-posns` 関数の仕様 `n-inside-playground?` を作りなさい。この関数は、与えられたリストの長さが指定された個数であり、リストのすべての `Posn` が `WIDTH` × `HEIGHT` の長方形の中にあることを保証する述語を生成します。
+
+```racket
+; distances in terms of pixels
+(define WIDTH 300)
+(define HEIGHT 300)
+
+; N -> [List-of Posn]
+; generates n random Posns in [0,WIDTH) by [0,HEIGHT)
+(check-satisfied (random-posns 3)
+                 (n-inside-playground? 3))
+(define (random-posns n)
+  (build-list
+    n
+    (lambda (i)
+      (make-posn (random WIDTH) (random HEIGHT)))))
+```
+
+`n-inside-playground?` を満たしながら、上の目的文が示す期待には沿わない `random-posns/bad` を定義しなさい。
+
+> **注 (Note):** この仕様は不完全です。「部分的 (partial)」という言葉が思い浮かぶかもしれませんが、計算機科学者は「部分仕様 (partial specification)」という言い回しを別の目的のために取っておいています。
 
 ### 17.5 lambda を使った表現 (Representing with lambda)
 
-`lambda` は関数を値として表現するための強力な手段です。
+ISL+ では関数が第一級の値 (first-class value) なので、関数をデータの別の形と考えて、データ表現に使うことができます。この節ではその考えを味わってもらいます。次の数章は、この節の内容に依存しません。
+
+いつものように、代表的な問題から始めます。
+
+> **サンプル問題 (Sample Problem)** 海軍の戦略家は、艦隊を、長方形（艦そのもの）と円（兵器の射程）で表します。艦隊の被覆範囲は、これらすべての図形を組み合わせたものです。長方形、円、図形の組み合わせのデータ表現を設計しなさい。次に、ある点が図形の中にあるかどうかを判定する関数を設計しなさい。
+
+> **注 (Note):** この問題は、図形が円、長方形、または2つの図形の組み合わせである、と述べる自己参照的なデータ表現でも解けます。その設計の選択については、この本の次の部を見てください。
+
+この問題には、さまざまな具体的な解釈がありますが、ここでは省きます。少し複雑にしたものが、1990年代半ばに、アメリカ国防総省のためにイェール大学が主催したプログラミングコンテストの題材になりました。
+
+数学的なアプローチのひとつは、図形を、点に関する述語と見なすことです。つまり、図形とは、デカルト座標の点をブール値に写す関数です。この言葉を、データ定義に翻訳しましょう。
+
+```racket
+; A Shape is a function:
+;   [Posn -> Boolean]
+; interpretation if s is a shape and p a Posn, (s p)
+; produces #true if p is in s, #false otherwise
+```
+
+このデータ表現はとても変わっているので、解釈の部分が長くなっています。このように変わった表現は、すぐに例で探ってみる必要があります。しかしその前に、点がある図形の中にあるかどうかを調べる関数を定義します。
+
+```racket
+; Shape Posn -> Boolean
+(define (inside? s p)
+  (s p))
+```
+
+これは、与えられた解釈からすれば簡単です。また、例を作るよりも単純であり、意外にも、データの例を書くのに役立ちます。
+
+ストップ！ `inside?` がどうして、なぜ動くのかを説明してください。
+
+では、`Shape` の要素の問題に戻りましょう。このクラスの、ごく単純な要素は次のとおりです。
+
+```racket
+; Posn -> Boolean
+(lambda (p) (and (= (posn-x p) 3) (= (posn-y p) 4)))
+```
+
+要求どおり、この関数は `Posn` の `p` を消費し、本体は `p` の座標を点 (3,4) の座標と比べます。つまり、この関数は1つの点を表します。点を `Shape` として表すデータ表現は馬鹿げて見えるかもしれませんが、`Shape` の要素を作る関数をどう定義すればよいかを示唆しています。
+
+> **注 (Note):** この関数は普通のコンストラクタではないので、「mk」を使います。
+
+```racket
+; Number Number -> Shape
+(define (mk-point x y)
+  (lambda (p)
+    (and (= (posn-x p) x) (= (posn-y p) y))))
+
+(define a-sample-shape (mk-point 3 4))
+```
+
+またしてもストップ！ 最後の行が (3,4) のデータ表現を作ることを納得してください。DrRacket のステッパを使うとよいでしょう。
+
+このような関数を設計するなら、目的文を作り、例をいくつか示すことになります。目的としては、当たり前の次のものを選べます。
+
+```racket
+; creates a representation for a point at (x,y)
+```
+
+あるいは、もっと簡潔で、もっと適切な次のものでもよいでしょう。
+
+```racket
+; represents a point at (x,y)
+```
+
+例には、`Shape` の解釈を使いたいところです。たとえば、`(mk-point 3 4)` は、`(make-posn 3 4)` が与えられたとき、そしてそのときに限り `#true` を返す関数に評価されるはずです。`inside?` を使えば、この主張をテストとして表現できます。
+
+```racket
+(check-expect (inside? (mk-point 3 4) (make-posn 3 4))
+              #true)
+(check-expect (inside? (mk-point 3 4) (make-posn 3 0))
+              #false)
+```
+
+つまり、点の表現を作るには、点の2つの座標を消費するコンストラクタのような関数を定義します。この関数はレコードの代わりに `lambda` を使って別の関数を作ります。その関数は `Posn` を消費し、その `x` と `y` のフィールドが、最初に与えられた座標に等しいかどうかを判定します。
+
+次に、この考えを単純な点から、たとえば円のような図形へ一般化します。幾何の授業で習うとおり、円とは、中心から同じ距離、つまり半径にある点の集まりです。円の内側の点では、距離は半径以下です。したがって、円の `Shape` 表現を作る関数は、3つの情報を消費しなければなりません。中心の2つの座標と半径です。
+
+```racket
+; Number Number Number -> Shape
+; creates a representation for a circle of radius r
+;   located at (center-x, center-y)
+(define (mk-circle center-x center-y r)
+  ...)
+```
+
+`mk-point` と同じく、この関数も `lambda` を使って関数を生成します。返される関数は、与えられた `Posn` が円の内側にあるかどうかを判定します。次の例も、やはりテストの形で書いています。
+
+```racket
+(check-expect
+  (inside? (mk-circle 3 4 5) (make-posn 0 0)) #true)
+(check-expect
+  (inside? (mk-circle 3 4 5) (make-posn 0 9)) #false)
+(check-expect
+  (inside? (mk-circle 3 4 5) (make-posn -1 3)) #true)
+```
+
+原点 `(make-posn 0 0)` は、円の中心 (3,4) からちょうど5ステップの距離にあります。「Defining Structure Types（構造体型の定義）」を見てください。ストップ！ 残りの例を説明してください。
+
+**練習問題 296 (Exercise 296).** コンパスと鉛筆で図を描いて、テストを確かめなさい。
+
+数学的には、`Posn` の `p` が円の内側にあるとは、`p` と円の中心との距離が半径 `r` 以下であることをいいます。ここで、適切な補助関数を願って、わかっていることを書き下しましょう。
+
+```racket
+(define (mk-circle center-x center-y r)
+  ; [Posn -> Boolean]
+  (lambda (p)
+    (<= (distance-between center-x center-y p) r)))
+```
+
+`distance-between` 関数は、素直な練習問題です。
+
+**練習問題 297 (Exercise 297).** 関数 `distance-between` を設計しなさい。この関数は、2つの数と `Posn`、つまり `x`、`y`、`p` を消費します。点 (x, y) と `p` の距離を計算します。
+
+**ドメイン知識 (Domain Knowledge)** [image: pict_125.png] と [image: pict_126.png] の間の距離は
+
+> [image: pict_127.png]
+
+です。つまり、[image: pict_128.png] から原点までの距離です。
+
+長方形のデータ表現も、同様の方法で表せます。
+
+```racket
+; Number Number Number Number -> Shape
+; represents a width by height rectangle whose
+; upper-left corner is located at (ul-x, ul-y)
+
+(check-expect (inside? (mk-rect 0 0 10 3)
+                       (make-posn 0 0))
+              #true)
+(check-expect (inside? (mk-rect 2 3 10 3)
+                       (make-posn 4 5))
+              #true)
+; Stop! Formulate a negative test case.
+
+(define (mk-rect ul-x ul-y width height)
+  (lambda (p)
+    (and (<= ul-x (posn-x p) (+ ul-x width))
+         (<= ul-y (posn-y p) (+ ul-y height)))))
+```
+
+このコンストラクタは4つの数を受け取ります。左上隅の座標、幅、高さです。結果もやはり `lambda` 式です。円と同じく、この関数は `Posn` を消費してブール値を生成し、`Posn` の `x` と `y` のフィールドが適切な区間にあるかどうかを調べます。
+
+ここまでで、残る作業はひとつだけです。2つの `Shape` 表現を、その組み合わせに写す関数の設計です。シグネチャとヘッダは簡単です。
+
+```racket
+; Shape Shape -> Shape
+; combines two shapes into one
+(define (mk-combination s1 s2)
+  ; Posn -> Boolean
+  (lambda (p)
+    #false))
+```
+
+デフォルト値でさえ素直です。図形は `Posn` からブール値への関数として表されているので、何らかの `Posn` を消費して `#false` を生成する `lambda` を書きます。これは、どの点も組み合わせの中にない、という意味です。
+
+では、上の円と長方形を組み合わせたいとしましょう。
+
+```racket
+(define circle1 (mk-circle 3 4 5))
+(define rectangle1 (mk-rect 0 3 10 3))
+(define union1 (mk-combination circle1 rectangle1))
+```
+
+この組み合わせには、内側にある点も外側にある点もあります。
+
+```racket
+(check-expect (inside? union1 (make-posn 0 0)) #true)
+(check-expect (inside? union1 (make-posn 0 9)) #false)
+(check-expect (inside? union1 (make-posn -1 3)) #true)
+```
+
+`(make-posn 0 0)` は両方の図形の内側にあるので、2つの組み合わせの内側にあることに疑いはありません。同様に、`(make-posn 0 9)` はどちらの図形にもないので、組み合わせにもありません。最後に、`(make-posn -1 3)` は `circle1` にはありますが `rectangle1` にはありません。しかし、この点は2つの図形の組み合わせにはあるはずです。どちらかの図形にある点はすべて、その組み合わせにあるからです。
+
+例のこの分析は、`mk-combination` の修正を示唆します。
+
+```racket
+; Shape Shape -> Shape
+(define (mk-combination s1 s2)
+  ; Posn -> Boolean
+  (lambda (p)
+    (or (inside? s1 p) (inside? s2 p))))
+```
+
+`or` 式は、2つの式 `(inside? s1 p)` と `(inside? s2 p)` のどちらかが `#true` を生成すれば、結果が `#true` であることを表します。1つ目の式は `p` が `s1` にあるかを、2つ目は `p` が `s2` にあるかを判定します。これはまさに、上の説明を ISL+ に翻訳したものです。
+
+**練習問題 298 (Exercise 298).** `my-animate` を設計しなさい。`animate` 関数が、自然数ごとに1枚ずつの画像の流れ (stream) の表現を消費することを思い出してください。ストリームは無限に長いので、普通の複合データでは表現できません。代わりに関数を使います。
+
+```racket
+; An ImageStream is a function:
+;   [N -> Image]
+; interpretation a stream s denotes a series of images
+```
+
+データの例を示します。
+
+```racket
+; ImageStream
+(define (create-rocket-scene height)
+  (place-image [image: rocket.png] 50 height (empty-scene 60 60)))
+```
+
+これは、「Prologue（プロローグ）」の最初のコードのひとつだと気づくかもしれません。
+
+`(my-animate s n)` の仕事は、画像 `(s 0)`、`(s 1)`、…を、毎秒30枚の速さで、合計 `n` 枚まで表示することです。結果は、起動してから経過したクロックティックの数です。
+
+> **注 (Note):** このケースは、例やテストケースを簡単に書き下せるものの、それらの例やテストそのものは、この `big-bang` 関数の設計過程に何も教えてくれない、という例のひとつです。関数をデータ表現として使うには、この本が提供するよりも多くの設計の概念が必要です。
+
+**練習問題 299 (Exercise 299).** 有限集合と無限集合のデータ表現を設計し、すべての奇数、すべての偶数、10 で割り切れるすべての数、などの集合を表現できるようにしなさい。
+
+集合に要素を加える関数 `add-element`、2つの集合の要素を組み合わせる `union`、2つの集合に共通するすべての要素を集める `intersect` を設計しなさい。
+
+**ヒント (Hint)** 数学者は、集合を、要素の候補 `ed` を消費し、`ed` が集合に属する場合に限り `#true` を生成する関数として扱います。
+
+---
+
+## 18 まとめ (Summary)
+
+この本の第III部は、プログラムの設計における抽象化の役割についてのものです。抽象化には2つの面があります。作ることと、使うことです。したがって、この部のまとめも2つの教訓にするのが自然です。
+
+1. 繰り返されるコードのパターンは、抽象化を求めます。抽象化するとは、繰り返されている部分のコード（抽象化）を取り出し、違いをパラメータにすることです。適切な抽象化を設計すれば、プログラマは将来の仕事と頭痛の種を減らせます。間違いも、非効率も、その他の問題も、すべてひとつの場所にあるからです。したがって、抽象化をひとつ直せば、その問題は一挙に解決します。これに対して、コードを複製すると、問題が見つかったときに、プログラマはすべてのコピーを探して直さなければなりません。
+2. たいていの言語には、抽象化の大きなコレクションが付属しています。言語の設計チームが提供するものもあれば、言語を使うプログラマが追加したものもあります。これらの抽象化を効果的に再利用できるようにするには、作り手が適切なドキュメント、つまり目的文、シグネチャ、よい例を提供しなければならず、プログラマはそれらを使って抽象化を適用します。
+
+あらゆるプログラミング言語には、抽象化を作る手段が備わっていますが、手段にはよいものと劣るものがあります。すべてのプログラマは、抽象化の手段と、言語が提供する抽象化を知らなければなりません。目の肥えたプログラマは、これらの軸でプログラミング言語を見分けられるようになります。
+
+抽象化のほかに、この第III部は、関数が値であり、情報を表現できるという考えも紹介しました。この考えは、(ISL+ のような) Lisp 系のプログラミング言語や、プログラミング言語の研究者にとっては古くからのものですが、C#、C++、Java、JavaScript、Perl、Python といった最近の主流の言語で受け入れられるようになったのは、つい最近のことです。
