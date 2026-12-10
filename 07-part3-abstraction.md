@@ -915,6 +915,971 @@ Stepper を使用して、行 (1) から (2) へのステップを確認せよ�
 
 ---
 
+## 16 抽象化を使う (Using Abstractions)
+
+抽象化を手に入れたら、可能なかぎりそれを使うべきです。抽象化は単一の制御点を作り出し、手間を省く道具になります。もっと正確に言えば、抽象化を使うことは、コードの読み手があなたの意図を理解する助けになります。その抽象化がよく知られていて、言語に組み込まれていたり標準ライブラリに含まれていたりするなら、独自に設計したコードよりも、関数が何をするのかをはっきり伝えます。
+
+この章は、ISL の既存の抽象化を再利用することがテーマです。まず、ISL の既存の抽象化についての節から始めます。その中には、あなたがすでに別の名前で見たことのあるものもあります。残りの節は、そうした抽象化の再利用についてです。鍵となる要素のひとつは、関数の内側でローカルに関数や変数（さらには構造体型）を定義するための新しい構文要素、`local` です。補助的な要素として、最後の節では名前のない関数を作る `lambda` 構文を紹介します。`lambda` は便利ですが、抽象関数を再利用するという考え方にとって本質的なものではありません。
+
+```racket
+; [X] N [N -> X] -> [List-of X]
+; constructs a list by applying f to 0, 1, ..., (sub1 n)
+; (build-list n f) == (list (f 0) ... (f (- n 1)))
+(define (build-list n f) ...)
+
+; [X] [X -> Boolean] [List-of X] -> [List-of X]
+; produces a list from those items on lx for which p holds
+(define (filter p lx) ...)
+
+; [X] [List-of X] [X X -> Boolean] -> [List-of X]
+; produces a version of lx that is sorted according to cmp
+(define (sort lx cmp) ...)
+
+; [X Y] [X -> Y] [List-of X] -> [List-of Y]
+; constructs a list by applying f to each item on lx
+; (map f (list x-1 ... x-n)) == (list (f x-1) ... (f x-n))
+(define (map f lx) ...)
+
+; [X] [X -> Boolean] [List-of X] -> Boolean
+; determines whether p holds for every item on lx
+; (andmap p (list x-1 ... x-n)) == (and (p x-1) ... (p x-n))
+(define (andmap p lx) ...)
+
+; [X] [X -> Boolean] [List-of X] -> Boolean
+; determines whether p holds for at least one item on lx
+; (ormap p (list x-1 ... x-n)) == (or (p x-1) ... (p x-n))
+(define (ormap p lx) ...)
+```
+
+図95: ISL のリスト処理用の抽象関数 (1)
+
+### 16.1 既存の抽象化 (Existing Abstractions)
+
+ISL には、自然数とリストを処理する抽象関数がいくつも用意されています。図95は、そのうち最も重要なもののヘッダ部分を集めたものです。最初のものは自然数を処理してリストを作ります。
+
+```racket
+> (build-list 3 add1)
+(list 1 2 3)
+```
+
+次の3つはリストを処理してリストを生成します。
+
+```racket
+> (filter odd? (list 1 2 3 4 5))
+(list 1 3 5)
+> (sort (list 3 2 1 4 5) >)
+(list 5 4 3 2 1)
+> (map add1 (list 1 2 2 3 3 3))
+(list 2 3 3 4 4 4)
+```
+
+これに対して、`andmap` と `ormap` はリストをブール値に縮約します。
+
+```racket
+> (andmap odd? (list 1 2 3 4 5))
+#false
+> (ormap odd? (list 1 2 3 4 5))
+#true
+```
+
+そのため、この種の計算は **縮約 (reduction)** と呼ばれます。
+
+```racket
+; [X Y] [X Y -> Y] Y [List-of X] -> Y
+; applies f from right to left to each item in lx and b
+; (foldr f b (list x-1 ... x-n)) == (f x-1 ... (f x-n b))
+(define (foldr f b lx) ...)
+
+(foldr + 0 '(1 2 3 4 5))
+== (+ 1 (+ 2 (+ 3 (+ 4 (+ 5 0)))))
+== (+ 1 (+ 2 (+ 3 (+ 4 5))))
+== (+ 1 (+ 2 (+ 3 9)))
+== (+ 1 (+ 2 12))
+== (+ 1 14)
+
+; [X Y] [X Y -> Y] Y [List-of X] -> Y
+; applies f from left to right to each item in lx and b
+; (foldl f b (list x-1 ... x-n)) == (f x-n ... (f x-1 b))
+(define (foldl f b lx) ...)
+
+(foldl + 0 '(1 2 3 4 5))
+== (+ 5 (+ 4 (+ 3 (+ 2 (+ 1 0)))))
+== (+ 5 (+ 4 (+ 3 (+ 2 1))))
+== (+ 5 (+ 4 (+ 3 3)))
+== (+ 5 (+ 4 6))
+== (+ 5 10)
+```
+
+図96: ISL のリスト処理用の抽象関数 (2)
+
+図96の2つの関数 `foldr` と `foldl` は、非常に強力です。どちらもリストを値に縮約します。計算例は、`foldr` と `foldl` のヘッダにある抽象的な例を、これらの関数を `+`、`0`、短いリストに適用することで説明しています。見てのとおり、`foldr` はリストの値を右から左へ処理し、`foldl` は左から右へ処理します。関数によっては方向が関係ないこともありますが、一般にはそうではありません。
+
+> **注 (Note):** 数学では、順序が結果に影響しない関数を結合的 (associative) と呼びます。ISL の `=` は整数については結合的ですが、不正確数についてはそうではありません。後を見てください。
+
+**練習問題 256 (Exercise 256).** 次の抽象関数を説明しなさい。
+
+```racket
+; [X] [X -> Number] [NEList-of X] -> X
+; finds the (first) item in lx that maximizes f
+; if (argmax f (list x-1 ... x-n)) == x-i,
+; then (>= (f x-i) (f x-1)), (>= (f x-i) (f x-2)), ...
+(define (argmax f lx) ...)
+```
+
+ISL で具体的な例に使ってみなさい。`argmin` について、同様の目的文を述べられるでしょうか。
+
+```racket
+(define-struct address [first-name last-name street])
+; An Addr is a structure:
+;   (make-address String String String)
+; interpretation associates an address with a person's name
+
+; [List-of Addr] -> String
+; creates a string from first names,
+; sorted in alphabetical order,
+; separated and surrounded by blank spaces
+(define (listing l)
+  (foldr string-append-with-space " "
+         (sort (map address-first-name l) string<?)))
+
+; String String -> String
+; appends two strings, prefixes with " "
+(define (string-append-with-space s t)
+  (string-append " " s t))
+
+(define ex0
+  (list (make-address "Robert"   "Findler" "South")
+        (make-address "Matthew"  "Flatt"   "Canyon")
+        (make-address "Shriram"  "Krishna" "Yellow")))
+
+(check-expect (listing ex0) " Matthew Robert Shriram ")
+```
+
+図97: 抽象化を使ってプログラムを作る
+
+図97は、図95と図96の関数を組み合わせることの力を示しています。主関数は `listing` です。その目的は、住所のリストから文字列を作ることです。目的文からは3つの作業が読み取れ、したがって3つの関数を設計することになります。
+
+1. 与えられた `Addr` のリストから名 (first name) を取り出す関数
+2. それらの名前をアルファベット順に並べる関数
+3. ステップ2の文字列を連結する関数
+
+先を読む前に、この計画を実行してみるとよいでしょう。つまり、3つの関数をすべて設計し、「Composing Functions（関数の合成）」の意味でそれらを合成して、自分なりの `listing` を作ってみてください。
+
+抽象化の新しい世界では、同じ目的を達成する関数をひとつだけ設計することもできます。図97の `listing` のいちばん内側の式をよく見てください。
+
+```racket
+(map address-first-name l)
+```
+
+`map` の目的文によれば、この式は `address` のすべてのインスタンスに `address-first-name` を適用し、名を文字列として並べたリストを生成します。そのすぐ外側の式は次のとおりです。
+
+```racket
+(sort ... string<?)
+```
+
+点々は、`map` 式の結果を表します。後者は文字列のリストを与えるので、`sort` 式は名を並べ替えたリストを生成します。残るのは、いちばん外側の式です。
+
+```racket
+(foldr string-append-with-space " " ...)
+```
+
+これは、`string-append-with-space` という名前の関数を使って、並べ替えた名のリストをひとつの文字列に縮約します。これほど示唆的な名前があれば、`foldr` と `string-append-with-space` の組み合わせがどう働くかを完全には理解していなくても、この縮約がすべての文字列を望みどおりに連結することは簡単に想像できるでしょう。
+
+**練習問題 257 (Exercise 257).** `build-list` と `foldl` は、あなたが知っている設計レシピで設計できますが、ISL が提供するものと同じにはなりません。たとえば、自分で `foldl` 関数を設計するには、リストの `reverse` 関数を使う必要があります。
+
+```racket
+; [X Y] [X Y -> Y] Y [List-of X] -> Y
+; f*oldl works just like foldl
+(check-expect (f*oldl cons '() '(a b c))
+              (foldl cons '() '(a b c)))
+(check-expect (f*oldl / 1 '(6 3 2))
+              (foldl / 1 '(6 3 2)))
+(define (f*oldl f e l)
+  (foldr f e (reverse l)))
+```
+
+`build-list` とまったく同じように働く `build-l*st` を設計しなさい。**ヒント (Hint)** 練習問題 193 の `add-at-end` 関数を思い出してください。**設計についての注 (Note on Design)** 「Accumulators（蓄積子）」で、これらの関数を一から設計するのに必要な概念を扱います。
+
+### 16.2 ローカル定義 (Local Definitions)
+
+図97をもう一度見てみましょう。`string-append-with-space` 関数は明らかに従属的な役割を果たしており、この狭い文脈の外では使い道がありません。さらに、関数本体の構成は、上で特定した3つの作業を反映していません。
+
+ほとんどすべてのプログラミング言語は、このような関係をプログラムの一部として述べる何らかの方法をサポートしています。この考え方は **ローカル定義 (local definition)**、または **プライベート定義 (private definition)** と呼ばれます。ISL では、`local` 式が、ローカルに定義された関数、変数、構造体型を導入します。
+
+この節では、`local` の仕組みを紹介します。一般に、`local` 式は次の形をしています。
+
+```racket
+(local (def ...)
+  ; — IN —
+  body-expression)
+```
+
+このような式の評価は、完全なプログラムの評価と同じように進みます。まず、定義が準備されます。これには、定数定義の右辺の評価が含まれることもあります。おなじみのトップレベルの定義と同じく、`local` 式の中の定義は互いを参照できます。また、外側の関数のパラメータを参照することもできます。次に、`body-expression` が評価され、それが `local` 式の結果になります。`local` の `def` と `body-expression` をコメントで区切ると、わかりやすくなることがよくあります。上に示したように、`— IN —` を使うことがあります。この語は、定義がある式の中で使えることを示唆するからです。
+
+```racket
+; [List-of Addr] -> String
+; creates a string of first names,
+; sorted in alphabetical order,
+; separated and surrounded by blank spaces
+(define (listing.v2 l)
+  (local (; 1. extract names
+          (define names  (map address-first-name l))
+          ; 2. sort the names
+          (define sorted (sort names string<?))
+          ; 3. append them, add spaces
+          ; String String -> String
+          ; appends two strings, prefix with " "
+          (define (helper s t)
+            (string-append " " s t))
+          (define concat+spaces
+            (foldr helper " " sorted)))
+    concat+spaces))
+```
+
+図98: local を使って関数を構成する
+
+図98は、図97を `local` を使って書き直したものです。`listing.v2` 関数の本体は `local` 式になっており、これは定義の並びと本体の式という2つの部分から成ります。ローカル定義の並びは、DrRacket の定義領域にある並びとまったく同じように見えます。
+
+この例では、定義の並びは4つの部分から成ります。3つの定数定義と、ひとつの関数定義です。各定数定義は、計画した3つの作業のひとつを表します。関数定義は `string-append-with-space` の名前を変えたもので、3つ目の作業を実装するために `foldr` とあわせて使われます。`local` の本体は、3つ目の作業の名前にすぎません。
+
+> **注 (Note):** 名前は `local` 式の中でしか見えないので、名前を短くしてもかまいません。
+
+見た目で最も目を引く違いは、全体の構成にかかわるものです。この関数が3つの作業を、どの順番で行うのかがはっきり伝わります。実のところ、この例は、読みやすさについての一般的な原則を示しています。
+
+> 深く入れ子になった式は、`local` を使って書き直しなさい。式が何を計算するのかを、よく選んだ名前で表しなさい。
+
+将来の読み手は、名前と `local` 式の本体を見るだけでコードを理解できるので、これをありがたく思うでしょう。
+
+**構成についての注 (Note on Organization)** `local` 式は、実際にはただの式です。通常の式が現れる場所なら、どこにでも現れることができます。そのため、補助関数がどこで必要なのかを正確に示すことができます。`listing.v2` の `local` 式を次のように構成し直すことを考えてみましょう。
+
+```racket
+... (local ((define names  ...)
+            (define sorted ...)
+            (define concat+spaces
+              (local (; String String -> String
+                      (define (helper s t)
+                        (string-append " " s t)))
+                (foldr helper " " sorted))))
+      concat+spaces) ...
+```
+
+これはちょうど3つの定義から成り、3つの計算ステップを踏むことを示唆しています。3つ目の定義は右辺に `local` 式をもち、`helper` が本当に3つ目のステップでだけ必要であることを表しています。
+
+プログラムの部分同士の関係をこれほど正確に表現したいかどうかは、2つの制約によります。プログラミング言語と、コードがどれだけ長く使われると見込まれるかです。言語によっては、`helper` が3つ目のステップでしか役に立たない、という考えさえ表現できません。一方で、プログラムを作るのにかかる時間と、自分か誰かがあとでプログラムを見直してコードを理解し直す必要が生じるという見込みとの釣り合いを取る必要もあります。Racket チームが好むのは、将来の開発者の側に立つことです。チームのメンバーは、プログラムが完成することは決してなく、すべてのプログラムは修正を必要とすることを知っているからです。**終わり (End)**
+
+```racket
+; [List-of Number] [Number Number -> Boolean]
+; -> [List-of Number]
+; produces a version of alon0, sorted according to cmp
+(define (sort-cmp alon0 cmp)
+  (local (; [List-of Number] -> [List-of Number]
+          ; produces the sorted version of alon
+          (define (isort alon)
+            (cond
+              [(empty? alon) '()]
+              [else
+               (insert (first alon) (isort (rest alon)))]))
+
+          ; Number [List-of Number] -> [List-of Number]
+          ; inserts n into the sorted list of numbers alon
+          (define (insert n alon)
+            (cond
+              [(empty? alon) (cons n '())]
+              [else (if (cmp n (first alon))
+                        (cons n alon)
+                        (cons (first alon)
+                              (insert n (rest alon))))])))
+    (isort alon0)))
+```
+
+図99: 相互に関連する関数定義を local で構成する
+
+図99は2つ目の例です。この関数定義の構成は、`sort-cmp` が `isort` と `insert` という2つの補助関数を呼び出すことを読み手に伝えます。局所性によって、`insert` の目的文にある「ソート済みの」という形容詞が `isort` を指していることが明らかになります。言い換えれば、`insert` はこの文脈でだけ役に立つものであり、プログラマはそれを文脈の外の別の場所で使おうとすべきではありません。この制約は、もとの `sort-cmp` 関数の定義でもすでに重要ですが、`local` 式はそれをプログラムの一部として表現します。
+
+`sort-cmp` の定義をこのように構成し直すことのもうひとつの重要な側面は、2番目の関数パラメータ `cmp` の可視性にかかわるものです。ローカルに定義された関数は、定義の文脈の中で定義されているので、`cmp` を参照できます。`isort` から `insert` へ（あるいはその逆へ）`cmp` を受け渡さないことで、読み手は、ソートの過程全体を通じて `cmp` が変わらないことをすぐに推測できます。
+
+**練習問題 258 (Exercise 258).** 図73の多角形を描く関数を、`local` 式を使って構成しなさい。グローバルに定義された関数が広く役立つなら、ローカルにしてはいけません。
+
+**練習問題 259 (Exercise 259).** 「Word Games, the Heart of the Problem（単語ゲーム、問題の核心）」の単語を並べ替える関数を、`local` 式を使って構成しなさい。
+
+```racket
+; Nelon -> Number
+; determines the smallest number on l
+(define (inf.v2 l)
+  (cond
+    [(empty? (rest l)) (first l)]
+    [else
+     (local ((define smallest-in-rest (inf.v2 (rest l))))
+       (if (< (first l) smallest-in-rest)
+           (first l)
+           smallest-in-rest))]))
+```
+
+図100: local を使うと性能が上がることがある
+
+`local` の有用さを示す最後の例は、性能にかかわるものです。図89の `inf` の定義を考えましょう。そこには、
+
+```racket
+(inf (rest l))
+```
+
+が2つ含まれています。これは2番目の `cond` の行にある自然な再帰です。質問の結果によっては、この式が2回評価されます。`local` を使ってこの式に名前をつけると、関数の読みやすさと性能の両方が改善されます。
+
+図100は、書き直した版を示しています。ここでは、`local` 式が `cond` 式の途中に現れます。これは、値が自然な再帰の結果となる定数を定義します。ここで、`local` 式の評価では、本体に進む前に定義を1回だけ評価することを思い出してください。つまり、`(inf (rest l))` は1回だけ評価され、`local` 式の本体はその結果を2回参照します。こうして `local` は、計算の各段階で `(inf (rest l))` を評価し直す手間を省きます。
+
+**練習問題 260 (Exercise 260).** 練習問題 238 の性能の実験を繰り返して、`inf.v2` の性能についての洞察を確かめなさい。
+
+```racket
+; Inventory -> Inventory
+; creates an Inventory from an-inv for all
+; those items that cost less than a dollar
+(define (extract1 an-inv)
+  (cond
+    [(empty? an-inv) '()]
+    [else
+     (cond
+       [(<= (IR-price (first an-inv)) 1.0)
+        (cons (first an-inv) (extract1 (rest an-inv)))]
+       [else (extract1 (rest an-inv))])]))
+```
+
+図101: 在庫に関する関数（練習問題 261 を見てください）
+
+**練習問題 261 (Exercise 261).** 図101の関数定義を考えます。入れ子の `cond` 式の2つの節は、どちらも `an-inv` から最初の項目を取り出し、どちらも `(extract1 (rest an-inv))` を計算します。`local` を使って、この式に名前をつけなさい。これは、関数が結果を計算する速度を上げるのに役立つでしょうか。大幅にでしょうか。少しだけでしょうか。まったく役に立たないでしょうか。
+
+### 16.3 ローカル定義は表現力を高める (Local Definitions Add Expressive Power)
+
+3つ目で最後の例は、`local` が BSL と BSL+ に表現力を加えることを示します。「Finite State Machines（有限状態機械）」では、有限状態機械がキー入力の列を認識する様子をシミュレートするワールドプログラムの設計を示しました。データ分析からは図82のデータ定義が自然に導かれますが、ワールドプログラムの主関数を設計しようとすると失敗します。具体的には、与えられた有限状態機械はシミュレーションのあいだずっと同じままであるにもかかわらず、プレイヤーがキーを押したときにプログラムがある状態から次の状態へ遷移できるように、ワールドの状態にそれを含めなければならないのです。
+
+```racket
+; FSM FSM-State -> FSM-State
+; matches the keys pressed by a player with the given FSM
+(define (simulate fsm s0)
+  (local (; State of the World: FSM-State
+          ; FSM-State KeyEvent -> FSM-State
+          (define (find-next-state s key-event)
+            (find fsm s)))
+    (big-bang s0
+      [to-draw state-as-colored-square]
+      [on-key find-next-state])))
+
+; FSM-State -> Image
+; renders current state as colored square
+(define (state-as-colored-square s)
+  (square 100 "solid" s))
+
+; FSM FSM-State -> FSM-State
+; finds the current state's successor in fsm
+(define (find transitions current)
+  (cond
+    [(empty? transitions) (error "not found")]
+    [else
+      (local ((define s (first transitions)))
+        (if (state=? (transition-current s) current)
+            (transition-next s)
+            (find (rest transitions) current)))]))
+```
+
+図102: ローカルな関数定義がもたらす力
+
+図102は、この問題に対する ISL での解を示しています。これはローカルな関数定義を使っており、そのためワールドの状態を有限状態機械の現在の状態と同一視できます。具体的には、`simulate` はキーイベントのハンドラをローカルに定義しており、このハンドラはワールドの現在の状態と、プレイヤーのキー入力を表す `KeyEvent` だけを消費します。このローカルに定義された関数は、与えられた有限状態機械 `fsm` を参照できるので、遷移表がこの関数の引数でないにもかかわらず、遷移表から次の状態を見つけられます。
+
+図からわかるように、ほかの関数はすべて主関数と並べて定義されています。その中には、遷移表を実際に探索する関数 `find` も含まれます。BSL に比べて大きく改善されたのは、ローカルに定義された関数が、その関数のパラメータとグローバルに定義された補助関数の両方を参照できることです。
+
+要するに、このプログラムの構成は、ワールドプログラムの設計レシピのデータ分析の段階で得られる洞察を、将来の読み手に正確に伝えます。第一に、与えられた有限状態機械の表現は変わりません。第二に、シミュレーションのあいだに変わるのは、有限状態機械の現在の状態です。
+
+教訓は、選んだプログラミング言語が、プログラマが解を表現する能力にも、将来の読み手がもとの作者の設計上の洞察を読み取る能力にも影響する、ということです。
+
+**練習問題 262 (Exercise 262).** 0 と 1 から成る対角の正方形を作る関数 `identityM` を設計しなさい。
+
+> **注 (Note):** 線形代数では、このような正方形を単位行列 (identity matrix) と呼びます。
+
+```racket
+> (identityM 1)
+(list (list 1))
+> (identityM 3)
+(list (list 1 0 0) (list 0 1 0) (list 0 0 1))
+```
+
+構造的な設計レシピを使い、`local` の力を活用しなさい。
+
+### 16.4 local を使った計算 (Computing with local)
+
+ISL の `local` 式は、初歩の代数の知識を本当に超える最初の計算規則を必要とします。この規則は比較的単純ですが、かなり変わっています。いくつかの例で示すのがいちばんでしょう。まず、次の定義をもう一度見てみます。
+
+```racket
+(define (simulate fsm s0)
+  (local ((define (find-next-state s key-event)
+            (find fsm s)))
+    (big-bang s0
+      [to-draw state-as-colored-square]
+      [on-key find-next-state])))
+```
+
+ここで、次の式に対して DrRacket が何を生成しそうかを計算したいとします。
+
+```racket
+(simulate AN-FSM A-STATE)
+```
+
+ここで `AN-FSM` と `A-STATE` は未知の値です。いつもの置換規則を使うと、次のように進みます。
+
+```racket
+==
+(local ((define (find-next-state s key-event)
+          (find AN-FSM s)))
+  (big-bang A-STATE
+    [to-draw state-as-colored-square]
+    [on-key find-next-state]))
+```
+
+これは、`simulate` の本体で、`fsm` と `s0` のすべての出現を、それぞれ引数の値 `AN-FSM` と `A-STATE` に置き換えたものです。
+
+ここで行き詰まります。この式は `local` 式であり、それを使った計算の仕方がわからないからです。では、始めましょう。プログラムの評価の中で `local` 式を扱うには、2つのステップで進めます。
+
+1. ローカルに定義された定数と関数の名前を、プログラムのほかの場所で使われていない名前に付け替えます。
+2. `local` 式の中の定義をトップレベルに持ち上げ、次に `local` 式の本体を評価します。
+
+ストップ！ 考えないでください。今は、この2つのステップを受け入れてください。
+
+この2つのステップを、例に1つずつ当てはめてみましょう。
+
+```racket
+==
+(local ((define (find-next-state-1 s key-event)
+          (find AN-FSM a-state)))
+  (big-bang A-STATE
+    [to-draw state-as-colored-square]
+    [on-key find-next-state-1]))
+```
+
+ここでは、関数名の末尾に「-1」を付けることにしました。この名前の変種がすでにあれば、代わりに「-2」を使い、以下同様です。ステップ2の結果は次のとおりです。
+
+> **注 (Note):** [image: pict_115.png] は、そのステップが2つの部分を生み出すことを表すのに使います。
+
+```racket
+==
+(define (find-next-state-1 s key-event)
+   (find AN-FSM a-state))
+[image:pict_116.png]
+(big-bang A-STATE
+  [to-draw state-as-colored-square]
+  [on-key find-next-state-1])
+```
+
+結果は普通のプログラムです。グローバルに定義された定数と関数があり、そのあとに式が続きます。通常の規則が適用され、ほかに言うべきことはありません。
+
+ここで、2つのステップの理由を説明しましょう。名前の付け替えのステップについては、図100の `inf` 関数の変種を使います。明らかに、
+
+```racket
+(inf (list 2 1 3)) == 1
+```
+
+です。問題は、この結果を求めるために DrRacket が行う計算を示せるかどうかです。
+
+最初のステップは簡単です。
+
+```racket
+(inf (list 2 1 3))
+==
+(cond
+  [(empty? (rest (list 2 1 3)))
+   (first (list 2 1 3))]
+  [else
+   (local ((define smallest-in-rest
+             (inf (rest (list 2 1 3)))))
+     (cond
+       [(< (first (list 2 1 3)) smallest-in-rest)
+        (first (list 2 1 3))]
+       [else smallest-in-rest]))])
+```
+
+`l` に `(list 2 1 3)` を代入します。
+
+リストは空ではないので、条件式を評価するステップは飛ばし、次に評価すべき式に注目します。
+
+```racket
+...
+==
+(local ((define smallest-in-rest
+          (inf (rest (list 2 1 3)))))
+  (cond
+    [(< (first (list 2 1 3)) smallest-in-rest)
+     (first (list 2 1 3))]
+    [else smallest-in-rest]))
+```
+
+`local` の規則の2つのステップを適用すると、トップレベルに持ち上げられたローカル定義と、`local` 式の本体という2つの部分ができます。これを次のように書き表します。
+
+```racket
+==
+(define smallest-in-rest-1
+  (inf (rest (list 2 1 3))))
+[image:pict_117.png]
+(cond
+  [(< (first (list 2 1 3)) smallest-in-rest-1)
+   (first (list 2 1 3))]
+  [else smallest-in-rest-1])
+```
+
+興味深いことに、次に評価する必要がある式は、`local` 式の中の定数定義の右辺です。しかし、計算の要点は、式を、それと等価なもので好きな場所で置き換えられることです。
+
+```racket
+==
+(define smallest-in-rest-1
+  (cond
+    [(empty? (rest (list 1 3))) (first (list 1 3))]
+    [else
+     (local ((define smallest-in-rest
+               (inf (rest (list 1 3)))))
+       (cond
+         [(< (first (list 1 3)) smallest-in-rest)
+          (first (list 1 3))]
+         [else smallest-in-rest]))]))
+[image:pict_118.png]
+(cond
+  [(< (first (list 2 1 3)) smallest-in-rest-1)
+   (first (list 2 1 3))]
+  [else smallest-in-rest-1])
+```
+
+ここでも条件式のステップは飛ばし、`else` 節に注目します。これもまた `local` 式です。実際、これは `inf` の定義にある `local` 式の別の変種で、パラメータに別のリストの値が代入されたものです。
+
+```racket
+(define smallest-in-rest-1
+  (local ((define smallest-in-rest
+            (inf (rest (list 1 3)))))
+    (cond
+      [(< (first (list 1 3)) smallest-in-rest)
+       (first (list 1 3))]
+      [else smallest-in-rest])))
+[image:pict_119.png]
+(cond
+  [(< (first (list 2 1 3)) smallest-in-rest-1)
+   (first (list 2 1 3))]
+  [else smallest-in-rest-3])
+```
+
+これは `inf` の中の同じ `local` 式から生じたものなので、定数に同じ名前 `smallest-in-rest` を使っています。持ち上げる前にローカル定義の名前を付け替えなければ、同じ名前に対して衝突する2つの定義を持ち込むことになり、衝突する定義は数学的な計算にとって致命的です。
+
+続きは次のとおりです。
+
+```racket
+==
+(define smallest-in-rest-2
+  (inf (rest (list 1 3))))
+[image:pict_120.png]
+(define smallest-in-rest-1
+  (cond
+    [(< (first (list 1 3)) smallest-in-rest-2)
+     (first (list 1 3))]
+    [else smallest-in-rest-2]))
+[image:pict_121.png]
+(cond
+  [(< (first (list 2 1 3)) smallest-in-rest-1)
+   (first (list 2 1 3))]
+  [else smallest-in-rest-1])
+```
+
+鍵は、関数定義の中のまったく同じ `local` 式から生成された2つの定義ができたことです。実のところ、与えられたリストの項目ごとに（マイナス1）、そのような定義がひとつできます。
+
+**練習問題 263 (Exercise 263).** DrRacket のステッパーを使って、この計算のステップを詳しく調べなさい。
+
+**練習問題 264 (Exercise 264).** DrRacket のステッパーを使って、
+
+```racket
+(sup (list 2 1 3))
+```
+
+がどのように評価されるかを計算しなさい。ここで `sup` は、図89の関数に `local` を備えたものです。
+
+> **注 (Note):** この一節と以下のいくつかの練習問題では、すでに「Intermediate Student with lambda」言語が必要です。DrRacket で、「言語」メニューの「How to Design Programs」サブメニューから、対応する項目を選んでください。
+
+持ち上げのステップを説明するために、問題の核心、つまり関数がいまや値であるという点を突いたおもちゃの例を使います。
+
+```racket
+((local ((define (f x) (+ (* 4 (sqr x)) 3))) f)
+ 1)
+```
+
+心の奥では、これが `(f 1)` と等価であることはわかっています。ここで
+
+```racket
+(define (f x) (+ (* 4 (sqr x)) 3))
+```
+
+です。しかし、初歩の代数の規則は当てはまりません。鍵は、関数が式の結果になりうることで、その式には `local` 式も含まれます。これを考えるいちばんよい方法は、そのようなローカル定義をトップレベルに移し、普通の定義と同じように扱うことです。そうすれば、計算のすべてのステップでその定義が見えるようになります。いまでは、名前の付け替えのステップが、定義の持ち上げによって名前をうっかり混同したり、衝突する定義を持ち込んだりしないようにするためのものであることもわかるでしょう。
+
+計算の最初の2つのステップは次のとおりです。
+
+```racket
+((local ((define (f x) (+ (* 4 (sqr x)) 3))) f)
+ 1)
+==
+((local ((define (f-1 x) (+ (* 4 (sqr x)) 3)))
+   f-1)
+ 1)
+==
+(define (f-1 x) (+ (* 4 (sqr x)) 3))
+[image:pict_122.png]
+(f-1 1)
+```
+
+`local` の規則の2つ目のステップは、`local` 式をその本体で置き換えることを思い出してください。この場合、本体は関数の名前にすぎず、それを囲んでいるのは 1 への適用です。残りは算術です。
+
+```racket
+(f-1 1) == (+ (* 4 (sqr 1)) 3) == 7
+```
+
+**練習問題 265 (Exercise 265).** DrRacket のステッパーを使って、上の計算の隙間を埋めなさい。
+
+**練習問題 266 (Exercise 266).** DrRacket のステッパーを使って、ISL が
+
+```racket
+((local ((define (f x) (+ x 3))
+         (define (g x) (* x 4)))
+   (if (odd? (f (g 1)))
+       f
+       g))
+ 2)
+```
+
+を 5 に評価する様子を調べなさい。
+
+### 16.5 例で見る抽象化の使い方 (Using Abstractions, by Example)
+
+`local` を理解したので、図95と図96の抽象化を簡単に使えるようになりました。次の例から始めて、いくつかの例を見ていきましょう。
+
+> **サンプル問題 (Sample Problem)** `add-3-to-all` を設計しなさい。この関数は `Posn` のリストを消費し、それぞれの x 座標に 3 を足します。
+
+設計レシピに従い、問題文を目的文として使えば、最初の3つのステップはすぐに終わります。
+
+```racket
+; [List-of Posn] -> [List-of Posn]
+; adds 3 to each x-coordinate on the given list
+
+(check-expect
+ (add-3-to-all
+   (list (make-posn 3 1) (make-posn 0 0)))
+ (list (make-posn 6 1) (make-posn 3 0)))
+
+(define (add-3-to-all lop) '())
+```
+
+プログラムを実行することはできますが、関数がデフォルト値の `'()` を返すので、ひとつのテストケースが失敗します。
+
+ここで立ち止まり、どんな種類の関数を扱っているのかを考えます。明らかに、`add-3-to-all` はリストを処理する関数です。問題は、それが図95と図96の関数のどれかに似ているかどうかです。シグネチャからは、`add-3-to-all` がリストを消費してリストを生成する、リスト処理の関数であることがわかります。2つの図には、似たシグネチャをもつ関数がいくつかあります。`map`、`filter`、`sort` です。
+
+目的文と例からは、`add-3-to-all` が各 `Posn` を個別に扱い、結果をひとつのリストにまとめることもわかります。少し考えれば、結果のリストが与えられたリストと同じ数の項目を含むことも確かめられます。これらの考察はすべて、ひとつの関数、`map` を指しています。`filter` の要点はリストから項目を取り除くことであり、`sort` の目的はきわめて特定的だからです。
+
+`map` のシグネチャをもう一度示します。
+
+```racket
+; [X Y] [X -> Y] [List-of X] -> [List-of Y]
+```
+
+これによると、`map` は X から Y への関数と、X のリストを消費します。`add-3-to-all` は `Posn` のリストを消費するので、X は `Posn` を表すことがわかります。同様に、`add-3-to-all` は `Posn` のリストを生成するので、Y を `Posn` に置き換えます。
+
+シグネチャの分析から、`Posn` から `Posn` への適切な関数が与えられれば、`map` が `add-3-to-all` の仕事をこなせると結論できます。`local` を使えば、この考えを `add-3-to-all` のテンプレートとして表現できます。
+
+```racket
+(define (add-3-to-all lop)
+  (local (; Posn -> Posn
+          ; ...
+          (define (fp p)
+            ... p ...))
+    (map fp lop)))
+```
+
+こうすることで、問題は `Posn` に対する関数を定義することに帰着します。
+
+`add-3-to-all` の例と `map` の抽象的な例があれば、評価がどう進むかを実際に思い描くことができます。
+
+```racket
+(add-3-to-all (list (make-posn 3 1) (make-posn 0 0)))
+==
+(map fp (list (make-posn 3 1) (make-posn 0 0)))
+==
+(list (fp (make-posn 3 1)) (fp (make-posn 0 0)))
+```
+
+これは、`fp` が与えられたリストのすべての `Posn` に適用されること、つまり x 座標に 3 を足すのが `fp` の仕事であることを示しています。
+
+ここからは、定義を仕上げるのは簡単です。
+
+```racket
+(define (add-3-to-all lop)
+  (local (; Posn -> Posn
+          ; adds 3 to the x-coordinate of p
+          (define (add-3-to-x p)
+            (make-posn (+ (posn-x p) 3) (posn-y p))))
+    (map add-3-to-x lop)))
+```
+
+ローカル関数の名前として `add-3-to-x` を選んだのは、その名前が何を計算するかを表しているからです。これは、ひとつの `Posn` の x 座標に 3 を足します。
+
+抽象化を使うのは難しい、と思ったかもしれません。しかし、この最初の例では細部をひとつ残らず書き出していること、そしてそれは適切な抽象化の選び方を教えたいからだということを忘れないでください。2つ目の例は、もう少し手早く見てみましょう。
+
+> **サンプル問題 (Sample Problem)** 与えられたリストから、y 座標が 100 より大きい `Posn` をすべて取り除く関数を設計しなさい。
+
+設計レシピの最初の3つのステップから、次が得られます。
+
+```racket
+; [List-of Posn] -> [List-of Posn]
+; eliminates Posns whose y-coordinate is > 100
+
+(check-expect
+ (keep-good (list (make-posn 0 110) (make-posn 0 60)))
+ (list (make-posn 0 60)))
+
+(define (keep-good lop) '())
+```
+
+もうお察しのとおり、この関数は `filter` に似ています。`filter` の目的は「良い」ものと「悪い」ものを分けることだからです。
+
+`local` を入れれば、次のステップも簡単です。
+
+```racket
+(define (keep-good lop)
+  (local (; Posn -> Boolean
+          ; should this Posn stay on the list
+          (define (good? p) #true))
+    (filter good? lop)))
+```
+
+ローカル関数の定義は、`filter` に必要な補助関数を導入し、`local` 式の本体は、`filter` をこのローカル関数と与えられたリストに適用します。ローカル関数を `good?` と呼ぶのは、`filter` が、`good?` が `#true` を生成する `lop` の項目をすべて残すからです。
+
+先を読む前に、`filter` と `keep-good` のシグネチャを分析し、なぜ補助関数が個々の `Posn` を消費してブール値を生成するのかを確かめてください。
+
+考えをすべてまとめると、次の定義になります。
+
+```racket
+(define (keep-good lop)
+  (local (; Posn -> Posn
+          ; should this Posn stay on the list
+          (define (good? p)
+            (not (> (posn-y p) 100))))
+    (filter good? lop)))
+```
+
+`good?` の定義を説明し、それを簡単にしなさい。
+
+設計レシピを書き出す前に、もうひとつ例を扱いましょう。
+
+> **サンプル問題 (Sample Problem)** `Posn` のリストのどれかが、与えられた位置 `pt` に近いかどうかを判定する関数を設計しなさい。ここで「近い」とは、距離が 5 ピクセル以下であることを意味します。
+
+この問題は、明らかに2つの別々の部分から成ります。ひとつはリストの処理にかかわり、もうひとつは、ある点と `pt` との距離が「近い」かどうかを判定する関数を必要とします。2つ目の部分はリストをたどる抽象化の再利用とは無関係なので、適切な関数があるものとします。
+
+```racket
+; Posn Posn Number -> Boolean
+; is the distance between p and q less than d
+(define (close-to? p q d) ...)
+```
+
+この定義は自分で完成させてください。
+
+問題文が求めるとおり、この関数は2つの引数を消費します。`Posn` のリストと、「与えられた」点 `pt` です。そしてブール値を生成します。
+
+```racket
+; [List-of Posn] Posn -> Boolean
+; is any Posn on lop close to pt
+
+(check-expect
+ (close? (list (make-posn 47 54) (make-posn 0 60))
+         (make-posn 50 50))
+ #true)
+
+(define (close? lop pt) #false)
+```
+
+このシグネチャが、この例をこれまでの例と区別しています。
+
+ブール値の値域は、図95と図96に関しても手がかりになります。この一覧でブール値を生成する関数は2つだけ、`andmap` と `ormap` であり、これらが `close?` の本体を定義する第一候補になるはずです。`andmap` の説明では、与えられたリストのすべての項目について何らかの性質が成り立たなければなりませんが、`ormap` の目的文によれば、そのような項目をひとつだけ探します。`close?` は、`Posn` のどれかひとつが `pt` に近いかどうかを調べるだけなので、まず `ormap` を試すべきです。
+
+いつもの「技」を使って、本体で、選んだ抽象化をローカルに定義した関数と与えられたリストに適用する `local` を加えてみましょう。
+
+```racket
+(define (close? lop pt)
+  (local (; Posn -> Boolean
+          ; ...
+          (define (is-one-close? p)
+            ...))
+    (ormap is-one-close? lop)))
+```
+
+`ormap` の説明に従えば、ローカル関数はリストの項目を一度にひとつずつ消費します。これでシグネチャの `Posn` の部分が説明できます。また、ローカル関数は `#true` か `#false` を生成することが期待され、`ormap` は `#true` が見つかるまでこれらの結果を調べます。
+
+`ormap` と `close?` のシグネチャを比べてみましょう。まず前者です。
+
+```racket
+; [X] [X -> Boolean] [List-of X] -> Boolean
+```
+
+この場合、リストの引数は `Posn` のリストです。したがって X は `Posn` を表し、これで `is-one-close?` が何を消費するかがわかります。さらに、ローカル関数の結果は、`ormap` の最初の引数として働けるように、ブール値でなければならないことも決まります。
+
+残りの作業には、もう少しだけ考えが必要です。`is-one-close?` が消費する引数はひとつ（`Posn`）ですが、`close-to?` 関数は3つを消費します。2つの `Posn` と「許容誤差」の値です。`is-one-close?` の引数が2つの `Posn` の一方であるのに対して、もう一方が `close?` 自身の引数 `pt` であることも明らかです。当然、「許容誤差」の引数は、問題に述べられているとおり 5 です。
+
+```racket
+(define (close? lop pt)
+  (local (; Posn -> Boolean
+          ; is one shot close to pt
+          (define (is-one-close? p)
+            (close-to? p pt CLOSENESS)))
+    (ormap is-one-close? lop)))
+
+(define CLOSENESS 5) ; in terms of pixels
+```
+
+この定義の2つの性質に注目してください。第一に、定数には定義を与えるべきだという規則を守っています。第二に、`is-one-close?` の中で `pt` を参照していることは、この `Posn` が `lop` をたどるあいだずっと同じままであることを示しています。
+
+### 16.6 抽象化を使った設計 (Designing with Abstractions)
+
+前の節の3つのサンプル問題で、設計レシピを定式化するには十分です。
+
+1. ステップ1は、関数の設計レシピの最初の3つのステップに従うことです。具体的には、問題文から、シグネチャ、目的文、例、スタブの定義を抽出します。
+
+   与えられた `Posn` のリストについて、[image: pict_123.png] のキャンバスに小さな赤い円を置く関数を定義する問題を考えましょう。設計レシピの最初の3つのステップから、次が得られます。
+
+   ```racket
+   ; [List-of Posn] -> Image
+   ; adds the Posns on lop to the empty scene
+
+   (check-expect (dots (list (make-posn 12 31)))
+                 (place-image DOT 12 31 MT-SCENE))
+
+   (define (dots lop)
+     MT-SCENE)
+   ```
+
+   DrRacket がコードを実行できるように、定数の定義を加えてください。
+2. 次に、シグネチャと目的文を利用して、一致する抽象化を見つけます。一致するとは、設計する関数の目的よりも一般的な目的をもつ抽象化を選ぶことであり、シグネチャが関連していることも意味します。望む出力から始めて、それと同じか、より一般的な出力をもつ抽象化を見つけるのが、たいていはいちばんよい方法です。
+
+   この例では、望む出力は `Image` です。利用できる抽象化のどれも画像を生成しませんが、そのうち2つは `->` の右側に変数をもっています。
+
+   ```racket
+   ; foldr : [X Y] [X Y -> Y] Y [List-of X] -> Y
+   ; foldl : [X Y] [X Y -> Y] Y [List-of X] -> Y
+   ```
+
+   つまり、好きなデータの集まりを当てはめられます。`Image` を使うなら、`->` の左側のシグネチャは、X と `Image` を消費して `Image` を生成する補助関数を要求します。さらに、与えられたリストは `Posn` を含むので、X は `Posn` の集まりを表します。
+3. テンプレートを書き出します。抽象化を再利用するためのテンプレートでは、`local` を2つの異なる目的に使います。ひとつ目は、どの抽象化をどう使うかを `local` 式の本体に書き留めることです。2つ目は、補助関数のスタブ、つまりシグネチャ、目的（任意）、ヘッダを書き出すことです。前のステップでのシグネチャの比較から、補助関数のシグネチャの大部分がわかることを忘れないでください。
+
+   `foldr` 関数を選んだ場合、この例のテンプレートは次のようになります。
+
+   ```racket
+   (define (dots lop)
+     (local (; Posn Image -> Image
+             (define (add-one-dot p scene) ...))
+       (foldr add-one-dot MT-SCENE lop)))
+   ```
+
+   `foldr` の説明では、リストが空の場合に使う「基底」の `Image` 値が必要です。この例では、その場合には明らかに空のキャンバスが欲しいところです。それ以外の場合、`foldr` は補助関数を使って `Posn` のリストをたどります。
+4. 最後に、`local` の内側で補助関数を定義します。たいていの場合、この関数は、「Fixed-Size Data（固定サイズのデータ）」で出会ったような比較的単純な種類のデータを消費します。そのような関数の設計の仕方は、原理的にはもう知っています。違いは、関数の引数とグローバルな定数だけでなく、外側の関数の引数も使うことです。
+
+   この例では、補助関数の目的は、与えられたシーンに点をひとつ加えることです。これは (1) 推測することも、(2) 例から導き出すこともできます。
+
+   ```racket
+   (define (dots lop)
+     (local (; Posn Image -> Image
+             ; adds a DOT at p to scene
+             (define (add-one-dot p scene)
+               (place-image DOT
+                            (posn-x p) (posn-y p)
+                            scene)))
+       (foldr add-one-dot MT-SCENE lop)))
+   ```
+
+5. 最後のステップは、いつもの方法で定義をテストすることです。
+
+   抽象関数については、目的文の抽象的な例を使って、より一般的なレベルでその働きを確かめられることがあります。`foldr` の抽象的な例を使って、`dots` が背景のシーンに点をひとつずつ加えていくことを確かめてみるとよいでしょう。
+
+3つ目のステップでは、あれこれ言わずに `foldr` を選びました。`foldl` を使うと、この関数を完成させるのにどう役立つかを実験してみてください。`foldl` や `foldr` のような関数はよく知られており、さまざまな形で使われるようになってきています。これらに慣れ親しんでおくのはよい考えであり、それが次の2つの節の目的です。
+
+### 16.7 指慣らしの練習: 抽象化 (Finger Exercises: Abstraction)
+
+> **注 (Note):** これらの練習問題のいくつかでは、すでに「Intermediate Student with lambda」言語が必要です。DrRacket で、「言語」メニューの「How to Design Programs」サブメニューから、対応する項目を選んでください。
+
+**練習問題 267 (Exercise 267).** `map` を使って、米ドルの金額のリストを、1ユーロ = 1.06 米ドル（2017年4月13日時点）の為替レートに基づいてユーロの金額のリストに変換する関数 `convert-euro` を定義しなさい。
+
+また、`map` を使って、華氏の測定値のリストを摂氏の測定値のリストに変換する `convertFC` を定義しなさい。
+
+最後に、`Posn` のリストを、数の組のリストのリストに変換する関数 `translate` にも挑戦してみなさい。
+
+**練習問題 268 (Exercise 268).** 在庫レコードは、品物の名前、説明、仕入れ価格、推奨販売価格を指定します。
+
+2つの価格の差によって在庫レコードのリストを並べ替える関数を定義しなさい。
+
+**練習問題 269 (Exercise 269).** `eliminate-expensive` を定義しなさい。この関数は、数 `ua` と在庫レコードのリストを消費し、販売価格が `ua` より低いすべての構造体のリストを生成します。
+
+次に、`filter` を使って `recall` を定義しなさい。これは、`ty` と呼ぶ在庫品の名前と在庫レコードのリストを消費し、名前 `ty` を使っていない在庫レコードのリストを生成します。
+
+さらに、名前のリストを2つ消費し、2つ目のリストから、1つ目のリストにもある名前をすべて選び出す `selection` を定義しなさい。
+
+**練習問題 270 (Exercise 270).** `build-list` を使って、次のことをする関数を定義しなさい。
+
+1. 任意の自然数 n について、リスト `(list 0 ... (- n 1))` を作る。
+2. 任意の自然数 n について、リスト `(list 1 ... n)` を作る。
+3. 任意の自然数 n について、リスト `(list 1 1/2 ... 1/n)` を作る。
+4. 最初の n 個の偶数のリストを作る。
+5. 0 と 1 の対角の正方形を作る。練習問題 262 を見てください。
+
+最後に、`build-list` を使って、練習問題 250 の `tabulate` を定義しなさい。
+
+**練習問題 271 (Exercise 271).** `ormap` を使って `find-name` を定義しなさい。この関数は、名前と名前のリストを消費します。後者の中のどれかの名前が、前者に等しいか、前者を拡張したものであるかを判定します。
+
+`andmap` を使えば、名前のリストのすべての名前が文字 `"a"` で始まるかどうかを調べる関数を定義できます。
+
+リストのどの名前も与えられた幅を超えないことを保証する関数を定義するには、`ormap` と `andmap` のどちらを使うべきでしょうか。
+
+**練習問題 272 (Exercise 272).** ISL の `append` 関数は、2つのリストの項目を連結すること、言い換えれば、1つ目のリストの最後の `'()` を2つ目のリストで置き換えることを思い出してください。
+
+```racket
+(equal? (append (list 1 2 3) (list 4 5 6 7 8))
+        (list 1 2 3 4 5 6 7 8))
+```
+
+`foldr` を使って `append-from-fold` を定義しなさい。`foldr` を `foldl` に置き換えると、何が起こるでしょうか。
+
+次に、fold 関数のどちらかを使って、数のリストの合計と積をそれぞれ計算する関数を定義しなさい。
+
+fold 関数のどちらかを使えば、`Image` のリストを横に並べて合成する関数を定義できます。**ヒント (Hints)** (1) `beside` と `empty-image` を調べてください。もう一方の fold 関数も使えるでしょうか。画像のリストを縦に積み重ねる関数も定義しなさい。(2) ティーチパックで `above` を調べてください。
+
+**練習問題 273 (Exercise 273).** fold 関数はとても強力なので、ほとんどどんなリスト処理の関数でも定義できます。fold を使って `map` を定義しなさい。
+
+**練習問題 274 (Exercise 274).** 既存の抽象化を使って、練習問題 190 の関数 `prefixes` と `suffixes` を定義しなさい。もとの関数と同じテストに合格することを確かめなさい。
+
+### 16.8 プロジェクト: 抽象化 (Projects: Abstraction)
+
+ISL の既存のリスト処理の抽象化をいくらか経験したので、すでにプログラムがある小さなプロジェクトのいくつかに取り組むときです。課題は、2種類の改善点を探すことです。第一に、リストをたどる関数がないかプログラムを調べます。これらの関数については、シグネチャ、目的文、テスト、そしてテストに合格する動作する定義がすでにあります。図95と図96の抽象化を使うように定義を変えてください。第二に、新しい抽象化を作る機会があるかどうかも判断してください。実際、これらのプログラムの種類をまたいで抽象化し、さらに別のプログラムを書く助けになる一般化した関数を提供できるかもしれません。
+
+**練習問題 275 (Exercise 275).** 「Real-World Data: Dictionaries（実世界のデータ: 辞書）」では、英語の辞書に関する比較的単純な作業を扱いました。そのうち2つの設計は、既存の抽象化を使うことをまさに求めています。
+
+> **注 (Note):** 「Nameless Functions（名前のない関数）」を学んだあとで、これらの練習問題にもう一度取り組むとよいでしょう。
+
+- `most-frequent` を設計しなさい。この関数は `Dictionary` を消費し、与えられた `Dictionary` の単語の最初の文字として最も頻繁に使われる文字の `Letter-Count` を生成します。
+- `words-by-first-letter` を設計しなさい。この関数は `Dictionary` を消費し、`Letter` ごとにひとつずつ、`Dictionary` のリストを生成します。ある文字で始まる単語がない場合は `'()` を含めず、空のグループは無視しなさい。
+
+データ定義については、図74を見てください。
+
+**練習問題 276 (Exercise 276).** 「Real-World Data: iTunes（実世界のデータ: iTunes）」では、iTunes の XML ライブラリの情報を分析する方法を説明しました。
+
+- `select-album-date` を設計しなさい。この関数は、アルバムのタイトル、日付、`LTracks` を消費します。後者から、与えられたアルバムの曲のうち、その日付より後に再生されたもののリストを取り出します。
+- `select-albums` を設計しなさい。この関数は `LTracks` を消費します。アルバムごとにひとつずつ、`LTracks` のリストを生成します。各アルバムはタイトルで一意に識別され、結果には一度だけ現れます。
+
+2htdp/itunes ティーチパックが提供するサービスについては、図77を見てください。
+
+**練習問題 277 (Exercise 277).** 「Full Space War（完全版スペースウォー）」では、スペースウォーのゲームを詳しく説明しました。基本版では、UFO が降下し、プレイヤーは戦車で防御します。追加の提案のひとつは、UFO に戦車へ落とせる爆弾を持たせることです。爆弾が十分に近づくと、戦車は破壊されます。
+
+プロジェクトのコードを調べ、既存の抽象化の恩恵を受けられる場所、つまり弾や爆弾のリストを処理している場所を探しなさい。
+
+既存の抽象化を使ってコードを簡単にしたら、抽象化を作る機会を探しなさい。オブジェクトのリストを動かすことは、抽象化が報われるかもしれない例のひとつです。
+
+**練習問題 278 (Exercise 278).** 「Feeding Worms（ワームに餌を）」では、最も古いコンピュータゲームのもうひとつがどう動くかを説明しました。このゲームには、プレイヤーが操作する方向に一定の速さで動くワームが登場します。ワームは餌に出会うと、それを食べて成長します。壁や自分自身にぶつかると、ゲームオーバーです。
+
+このプロジェクトも、ISL の抽象的なリスト処理関数の恩恵を受けられます。それらを使える場所を探し、既存のコードを一度に少しずつ置き換えなさい。テストが、間違いを持ち込んでいないことを保証してくれます。
+
+---
+
 ## 17 無名関数 (Nameless Functions)
 
 ### 17.1 lambda から生まれる関数 (Functions from lambda)
