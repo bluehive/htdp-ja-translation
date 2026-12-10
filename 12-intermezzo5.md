@@ -42,7 +42,6 @@
 | Figure 176: A comparison of two running time expressions |
 |                                                          |
 | [image: pict_237.png]                                    |
-| [image: pict_237.png]                                    |
 +----------------------------------------------------------+
 ```
 
